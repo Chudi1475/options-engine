@@ -1,3 +1,5 @@
+<!-- GENERATED FILE. Edit docs/templates/README.md.tmpl and run `python gen_docs.py`. Numbers come from strategy_spec. -->
+
 # options-engine
 
 Options strategy engine: trade history analysis, strategy definition, honest backtesting, and a live Telegram alert service with all-day position tracking. **Analysis and alerts only — never places orders.**
@@ -28,17 +30,22 @@ What it does each trading day (ET):
   ForexFactory econ calendar (FOMC/CPI/PPI/NFP = RED) + VIX + overnight gap
   (+ optional web-search news check with `ANTHROPIC_API_KEY`). RED halves
   all suggested sizes. Override any time: text `/risk red` to the bot.
-- **9:45–10:30** — entry window. The signal (15-min momentum turn,
+  SPX opening more than 1% above yesterday's close stands the whole
+  day down.
+- **9:45-10:30** — entry window. The signal (15-minute momentum turn,
   `strategy.py`) is unchanged from the win study; alerts only fire for
   setups with a ≥70% backtested win rate **and** positive expectancy.
   Entry cards lead with **expected value per trade** (the honest stat),
   show the option's live bid/ask + a limit price, and size every trade so
-  a full stop-out costs exactly 1% of the account (`/setaccount`).
+  a full stop-out costs exactly 1% of the account (`/setaccount`),
+  which is about 1.11% of it per trade at the live stop.
+  Live allow-list: QCOM:call, SPX:call, SPY:call, TSLA:put.
 - **all day** — every alert becomes a tracked position (`positions.json`,
   survives restarts). The bot texts each exit step: **SELL HALF at +25%**,
-  then a momentum-flip trail for the rest, **hard stop −30%**, and a
-  **close-before-expiry** warning 15 min before the bell. Each position
-  also runs an old-rules (+15/−60) shadow sim on the same prices.
+  then the runner runs until it gives back 40 points from its peak
+  (example: +60% falling to +20%), **hard stop -90%**, and a **close-before-expiry**
+  warning 15 min before the bell. Each position also runs an
+  old-rules (+10/-60) shadow sim on the same prices.
 - **Friday after close** — weekly scoreboard: live win rate, EV/trade,
   new-rules vs old-rules totals, vs what the backtests claimed.
 
@@ -47,12 +54,21 @@ Telegram commands: `/setaccount 25000`, `/risk green|yellow|red`,
 
 `PAPER_MODE=true` in `.env` tags every card `[PAPER]` for a practice trial.
 
+## The SNIPER chart pattern
+
+The high-conviction path is the walk-forward-verified FVG setup: measured at
+79% win rate over 133 walk-forward replays, target 0.4R all out, one trade per symbol per day,
+on EURUSD=X, JPY=X, SPY, TSLA, ^GSPC. Its gate constants live in `fvg.py` and change only
+with a new verified backtest round.
+
 ## Module map
 
 | file | job |
 |---|---|
 | `config.py` | every tunable in one block + state.json helpers |
+| `strategy_spec.py` | the one object every text surface reads its numbers from |
 | `strategy.py` | the entry signal (unchanged; `# KELECHI RULE:` placeholders) |
+| `fvg.py` | fair value gaps, grading, and the SNIPER gate |
 | `scanner.py` | the live service: entries, monitoring, commands, weekly |
 | `positions.py` | position lifecycle + persistence + old-rules shadow |
 | `quotes.py` | Yahoo option-chain bid/ask, labeled BS estimate fallback |
@@ -61,12 +77,14 @@ Telegram commands: `/setaccount 25000`, `/risk green|yellow|red`,
 | `scoreboard.py` | live stats, weekly report, live-replaces-backtest logic |
 | `data_feed.py` | yfinance default; auto-upgrades stocks to Alpaca real-time |
 | `recap.py` | daily 3:05 PM CT self-grading recap |
+| `learn.py` | nightly self-review; proposes rule changes, never applies them |
+| `gen_docs.py` | regenerates this README and GUIDE.txt from the live spec |
 
 ## Backtests
 
 ```
 python backtest.py             # 60d of 5-min bars: old exit grid + per-setup stats
-python backtest_new_rules.py   # the LIVE exit rules (+25 half / flip trail / -30)
+python backtest_new_rules.py   # the LIVE exit rules (half at +25%, give-back 40 off peak, -90% stop)
 python backtest_long.py        # 2y hourly cousin + 5y daily proxy (labeled)
 ```
 
@@ -76,13 +94,23 @@ on every card. `reports/backtest_results.json` and
 `reports/backtest_new_rules.json` are committed so a fresh clone can alert
 with real stats. See `DATA_VENDORS.md` for the paid-data upgrade path.
 
+Live stats replace backtest stats on the cards after 30 closed
+signals (and at least 10 for the specific setup).
+
 ## Tests
 
 ```
-python test_pipeline.py        # offline: every exit path, persistence, sizing
+python test_pipeline.py            # offline: every exit path, persistence, sizing
+python test_no_hardcoded_stats.py  # no hand-typed rule numbers in text surfaces
 python test_replay.py 2026-05-13   # replay a historic day end to end
-python scanner.py --test       # live: all 5 alert types to your phone
+python scanner.py --test           # live: all 5 alert types to your phone
 ```
+
+## Docs
+
+`README.md` and `GUIDE.txt` are **generated**. Edit `docs/templates/*.tmpl`
+and run `python gen_docs.py`. `python gen_docs.py --check` fails if they are
+stale, so a config change cannot quietly leave the docs behind.
 
 ## History & research
 
