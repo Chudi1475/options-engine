@@ -128,7 +128,12 @@ class DataFeed:
         return yf_today_bars(yf_symbol, now)
 
     def latest_price(self, yf_symbol: str):
-        if self.alpaca and not yf_symbol.startswith("^") and not now.weekday() >= 5:
+        # `now` was read here without ever being defined, so with Alpaca keys
+        # set every stock price read raised NameError and the position monitor
+        # died on SPY, QCOM and TSLA from 2026-09-15 on. Index symbols short
+        # circuited before the bad name, which is why SPX kept tracking.
+        is_weekend = datetime.now(ET).weekday() >= 5
+        if self.alpaca and not yf_symbol.startswith("^") and not is_weekend:
             try:
                 return self.alpaca.latest_price(yf_symbol)
             except Exception:
