@@ -276,7 +276,11 @@ def run_checks(files: list) -> bool:
                      # real bid or no alert, one alert a day, no new sniper
                      # entries, and a text to the owner when the monitor
                      # keeps failing.
-                     "test_fewer_better_alerts.py"):
+                     "test_fewer_better_alerts.py",
+                     # issues 9 and 10: the version name in one place, and
+                     # /charges, the owner's plain-words cost breakdown built
+                     # only from the cost rows the bot already writes.
+                     "test_charges.py"):
             r = subprocess.run([PYEXE, test], cwd=REPO, timeout=600,
                                capture_output=True, text=True, errors="replace")
             if r.returncode != 0:
