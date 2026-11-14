@@ -34,7 +34,7 @@ THE ENTRY ALERT (this is the money text)
 
   📈 BUY CALL, SPXW 7300, expires TODAY 6/11
   Quote: Bid $4.20 / Ask $4.60, set a LIMIT order near $4.40. Never market-order.
-  Size: ~2.00% of account, risking 1% if stopped
+  Size: ~6.00% of account, risking 3% if stopped
 
   WHY: SPX just turned UP in the last 15 minutes (+0.21%), the exact
   pattern behind Kelechi's best trades.
@@ -63,11 +63,11 @@ Quote / LIMIT, buy with a LIMIT order near the middle price shown.
   was not what got backtested.
 
 Size, how much to put in so that a full stop-out costs you exactly
-  1% of your account. At the live -50% stop that works out
-  to roughly 2.00% of the account per trade. Text /setaccount 25000
+  3% of your account. At the live -50% stop that works out
+  to roughly 6.00% of the account per trade. Text /setaccount 25000
   to the bot once and it shows real dollar amounts. "CORRELATED, half size"
   means you already have a same-direction trade open, so this one risks
-  0.5% instead.
+  1.5% instead.
 
 Win rate, small line on purpose. Nothing below 70 of 100 in testing can
   ever produce an alert, so every card you get already cleared that bar.
@@ -123,7 +123,7 @@ THE THREE RULES THAT KEEP YOU ALIVE
 ------------------------------------
 1. If you didn't get a text, there is no trade. Boredom is not a setup.
 2. The stop is the stop. One ignored stop can erase a week of wins.
-3. Size off the text (~2.00% of account). Losing streaks happen even
+3. Size off the text (~6.00% of account). Losing streaks happen even
    when nothing is wrong, size so that 5 losses in a row barely sting.
 
 HONESTY NOTES (read once)

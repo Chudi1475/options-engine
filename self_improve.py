@@ -259,7 +259,11 @@ def run_checks(files: list) -> bool:
                      # the money floor: no alert on a contract under the
                      # owner's minimum premium, checked before anything is
                      # written or sent, and never fatal to a real trade.
-                     "test_min_premium.py"):
+                     "test_min_premium.py",
+                     # issue 11, bigger trades: a full stop-out costs 3% of the
+                     # account, correlated trades stay half size, and the size
+                     # never touches which setups alert.
+                     "test_trade_size.py"):
             r = subprocess.run([PYEXE, test], cwd=REPO, timeout=600,
                                capture_output=True, text=True, errors="replace")
             if r.returncode != 0:
