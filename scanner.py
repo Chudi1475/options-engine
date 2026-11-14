@@ -1940,6 +1940,73 @@ class Service:
                   f"{type(e).__name__}")
             return None
 
+    def _daily_cap_hit(self, today) -> bool:
+        """True once today's option alerts have reached MAX_ALERTS_PER_DAY.
+
+        Counts the positions dated today on the book, which is exactly the set
+        of alerts that went out, so a restart cannot reset it. 0 or less means
+        no cap. A count that cannot be read never blocks a trade: the cap is a
+        preference, and a fault in it must not be the reason a real alert goes
+        untexted."""
+        try:
+            cap = int(config.MAX_ALERTS_PER_DAY)
+            if cap <= 0:
+                return False
+            return len(self.book.for_date(today)) >= cap
+        except Exception:
+            return False
+
+    @staticmethod
+    def _no_live_quote(quote) -> bool:
+        """True when the owner requires a real bid on the contract and this
+        quote has none. A model estimate and a stale last trade both count as
+        no live quote: neither is a price an order would fill at."""
+        if not config.require_live_quote():
+            return False
+        try:
+            return not (quote is not None and float(quote.bid) > 0)
+        except (TypeError, ValueError, AttributeError):
+            return True
+
+    @staticmethod
+    def sniper_entries_allowed(mode: str) -> bool:
+        """New sniper entries need the session window AND the owner's switch.
+        An open sniper is stepped to its exit either way."""
+        return mode == "entries" and config.sniper_alerts_enabled()
+
+    def _monitor_failed(self, pos, now, err) -> int:
+        """Count a failed monitor cycle and text the owner once it is a habit.
+
+        A monitor that raises on every pass leaves the position with no
+        sell-half, no stop and no exit card, and the only trace used to be a
+        log line: that is how SPY, QCOM and TSLA went unwatched for two months.
+        One text per ticker per day, sent at MONITOR_ALARM_AFTER straight
+        failures. Never raises: this runs inside the loop that walks stops."""
+        try:
+            fails = self.__dict__.setdefault("_monitor_fails", {})
+            n = fails.get(pos.id, 0) + 1
+            fails[pos.id] = n
+            if n == max(1, int(config.MONITOR_ALARM_AFTER)) and not \
+                    self._hb_warned_once(f"monitor_error:{pos.ticker}",
+                                         str(now.date())):
+                self._hb_owner(
+                    f"Heartbeat: I cannot track the {pos.ticker} "
+                    f"{pos.strike:g} {pos.direction} I alerted. The price "
+                    f"check has failed {n} times in a row "
+                    f"({str(err)[:120]}). Until it works there is NO "
+                    "sell-half, NO stop and NO exit text on this trade. "
+                    "Manage it in your broker.")
+            return n
+        except Exception as e:                                 # noqa: BLE001
+            print(f"{now:%H:%M:%S} monitor alarm fault (ignored): {e}")
+            return 0
+
+    def _monitor_ok(self, pos):
+        """A clean cycle clears the streak, so only an unbroken run alarms."""
+        fails = self.__dict__.get("_monitor_fails")
+        if fails:
+            fails.pop(pos.id, None)
+
     def _premium_below_floor(self, entry_mid) -> bool:
         """True when the chosen contract is too cheap to be worth a text.
 
@@ -3078,6 +3145,16 @@ class Service:
             # to stay available, because four rechecks of one bar are four
             # evaluations and ONE opportunity.
             trade_recorder.record_scan_evaluation("momentum", ticker)
+            # Counted fresh on every ticker, not once before the loop: the
+            # alert that fills the cap can be opened by the ticker just before
+            # this one in the same pass.
+            if self._daily_cap_hit(now.date()):
+                self.record_candidate(
+                    ticker, None, None,
+                    ["daily_alert_cap", "no_bar_read_on_this_branch"],
+                    {"max_alerts_per_day": config.MAX_ALERTS_PER_DAY,
+                     "alerts_today": len(self.book.for_date(now.date()))}, now)
+                continue
             if ticker in self.skipped_today or ticker in opened or ticker in live:
                 # recorded once per session per ticker, not once per poll: the
                 # candidate key dedups on the bar and this branch has no bar
@@ -3208,6 +3285,18 @@ class Service:
                 setup.ticker, setup.direction, bar_end, ["no_option_price"],
                 dict(gate_values, sigma=sigma, expiry=str(expiry_date)), now)
             return False
+
+        # No real bid, no alert. Same place and same reason as the money floor
+        # below: nothing has been written, journaled or sent yet.
+        if self._no_live_quote(quote):
+            print(f"{now:%H:%M:%S} {setup.ticker} {setup.direction}: no live "
+                  f"bid on the contract (price would be {entry_source}), "
+                  "skipped. Not texting a price nobody can trade at.")
+            self.record_candidate(
+                setup.ticker, setup.direction, bar_end, ["no_live_quote"],
+                dict(gate_values, entry_mid=entry_mid,
+                     entry_source=entry_source, expiry=str(expiry_date)), now)
+            return False  # a quote can show up; look again next cycle
 
         # Checked HERE: the contract's price is settled and nothing has been
         # written, journaled or sent yet, so a skip costs a log line and a
@@ -3449,8 +3538,10 @@ class Service:
         for pos in watch:
             try:
                 self.monitor_one(pos, now)
+                self._monitor_ok(pos)
             except Exception as e:
                 print(f"{now:%H:%M:%S} {pos.ticker}: monitor error: {e}")
+                self._monitor_failed(pos, now, e)
         self.heartbeat += 1
         # W06 record 6: the health row's monitor freshness. A pure in memory
         # assignment, so the observer still costs the exit loop nothing.
@@ -3846,7 +3937,8 @@ class Service:
                     continue
                 mode = self.sniper_watch_mode(now, bool(sniper_book.open_rows()))
                 if mode != "off":
-                    self._scan_snipers_once(now, entries_allowed=(mode == "entries"))
+                    self._scan_snipers_once(
+                        now, entries_allowed=self.sniper_entries_allowed(mode))
                     if mode == "step":
                         self._settle_open_snipers(now)
             except Exception as e:

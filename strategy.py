@@ -21,9 +21,12 @@ import pandas as pd
 class StrategyConfig:
     # what to watch; yf_symbol is what we poll, trade_symbol what the card shows
     watchlist: dict = field(default_factory=lambda: {
-        "SPX": "^GSPC",   # trade as SPXW 0DTE
-        "SPY": "SPY",     # 0DTE too (daily expirations); real-time via Alpaca
+        # scanned in this order, and with one alert a day the first one to
+        # qualify is the day's trade. TSLA first: its put is the best record
+        # on the book.
         "TSLA": "TSLA",
+        "SPY": "SPY",     # 0DTE too (daily expirations); real-time via Alpaca
+        "SPX": "^GSPC",   # trade as SPXW 0DTE
         "QCOM": "QCOM",
     })
     timeframe: str = "5m"

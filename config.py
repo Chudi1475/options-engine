@@ -109,6 +109,25 @@ MIN_PREMIUM = _f("MIN_PREMIUM", 1.00)        # never alert on a contract cheaper
                                              # chose. It does not touch the
                                              # allow-list, the win-rate floor or
                                              # the entry signal. 0 disables it.
+MAX_ALERTS_PER_DAY = int(_f("MAX_ALERTS_PER_DAY", 1))
+                                             # at most this many option alerts
+                                             # a day; 0 removes the cap. Owner
+                                             # decision 2026-11-13: "less
+                                             # trades", "if it can be 1 trade
+                                             # with high conviction then so be
+                                             # it". 135 of the 212 graded alerts
+                                             # were a second or third copy of a
+                                             # bet already open and averaged
+                                             # +4.8% against +20.9% for the
+                                             # stand-alone ones. This can only
+                                             # remove alerts, never add one.
+MONITOR_ALARM_AFTER = int(_f("MONITOR_ALARM_AFTER", 3))
+                                             # consecutive failed monitor
+                                             # cycles on one position before
+                                             # the owner is texted. The monitor
+                                             # died on every stock ticker from
+                                             # 2026-09-15 to 2026-11-13 and the
+                                             # only trace was a log line.
 GAP_UP_SKIP_PCT = _f("GAP_UP_SKIP_PCT", 1.0) # stand aside when SPX opens this far
                                              # above yesterday's close. Verified
                                              # regime study (bt_exp_regime_split):
@@ -180,6 +199,33 @@ def news_alerts_enabled() -> bool:
     A /catalysts command he types himself is a pull, not a push, so it still
     answers."""
     return os.environ.get("NEWS_ALERTS_ENABLED", "").strip().lower() \
+        in ("1", "true", "yes", "on")
+
+
+def require_live_quote() -> bool:
+    """True (the default) when an entry alert needs a real bid on the contract.
+
+    Owner decision 2026-11-13, after the six month review. Alerts entered on a
+    live quote won 135 of 170 (79.4%) and averaged +13.9%. Alerts entered on a
+    model estimate because the chain had no bid won 23 of 42 (54.8%) and
+    averaged -2.8%: the price on the card was not one anybody could trade at.
+    This removes alerts and can never create one. The setup is looked at again
+    on the next cycle, so a quote that shows up a minute later still alerts.
+    Set REQUIRE_LIVE_QUOTE=false to put estimate entries back."""
+    return os.environ.get("REQUIRE_LIVE_QUOTE", "true").strip().lower() \
+        not in ("0", "false", "no", "off")
+
+
+def sniper_alerts_enabled() -> bool:
+    """False (the default): no new sniper entry is texted.
+
+    Owner decision 2026-11-13: fewer trades, higher win rate, options only.
+    The live sniper book is 166 trades, 116 wins and 50 losses (69.9%), for
+    +2.6R in total: a win pays 0.4R and a stop costs 1R, so it needs 71 wins
+    in 100 to break even and it has not cleared that. An open sniper is still
+    stepped to its exit; only new entries stop. Set SNIPER_ALERTS_ENABLED=true
+    to put them back."""
+    return os.environ.get("SNIPER_ALERTS_ENABLED", "").strip().lower() \
         in ("1", "true", "yes", "on")
 
 
