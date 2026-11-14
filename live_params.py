@@ -57,8 +57,16 @@ KNOWN_KEYS = ("allowed_setups", "watchlist", "entry_start", "entry_end",
 # it lives in this module so surfaces WITHOUT a Service handle (market_tools
 # reads, the nightly review, the recap) can compute the same effective
 # settings the scanner runs on, without importing the whole scanner.
-DEFAULT_ALLOWED_SETUPS = frozenset(
-    {"SPX:call", "SPY:call", "QCOM:call", "TSLA:put"})
+#
+# Owner decision 2026-11-13: "i like trading tesla, qqq and spy", with the
+# highest win rate and fewer trades. SPX:call and QCOM:call come off.
+#   QCOM:call  43 graded, 29 wins (67.4%), +3.6% a trade, and a median bid/ask
+#              spread of 16% of the premium, which is more than the edge.
+#   SPX:call   the SAME signal as SPY:call (they fire in the same minute), in
+#              a contract that costs about $1,000. He trades it as SPY.
+# QQQ is not here: the bot has never alerted it and it has no measured record,
+# so there is no win rate to quote for it yet.
+DEFAULT_ALLOWED_SETUPS = frozenset({"SPY:call", "TSLA:put"})
 _TICKER_RE = re.compile(r"^[A-Z0-9.^=-]{1,10}$")
 _YF_SYMBOL_RE = re.compile(r"^[A-Za-z0-9.^=-]{1,15}$")  # ^GSPC, GC=F, BTC-USD
 MAX_WATCHLIST = 12          # a huge list would slow every 15s poll cycle

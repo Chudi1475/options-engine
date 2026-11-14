@@ -1384,7 +1384,7 @@ try:
     check("learn: no overrides means the reviewer prompt IS the constant",
           learnmod.reviewer_system() == learnmod.REVIEWER_SYSTEM
           and "9:45-10:30" in learnmod.REVIEWER_SYSTEM
-          and "SPX, SPY, TSLA, QCOM" in learnmod.REVIEWER_SYSTEM)
+          and "TSLA, SPY, SPX, QCOM" in learnmod.REVIEWER_SYSTEM)
 
     # one comprehensive override: SPX off the lists, NVDA added, window moved
     _fx_file.write_text(_json.dumps(
@@ -2611,7 +2611,10 @@ _orig_get_quote2 = quotes.get_option_quote
 _orig_earnings = scannermod.news.earnings_inside
 _orig_stats_card = scannermod.scoreboard.stats_for_card
 try:
-    quotes.get_option_quote = lambda *a, **k: None  # entry priced from estimate
+    # a live bid: an entry alert needs one now (config.require_live_quote)
+    quotes.get_option_quote = lambda *a, **k: quotes.Quote(
+        bid=10.00, ask=10.20, mid=10.10, source="test quote",
+        is_estimate=False)
     scannermod.news.earnings_inside = lambda t, e: (False, None)
     scannermod.scoreboard.stats_for_card = lambda *a, **k: {
         "win_rate": 72.0, "avg_win_pct": 30.0, "avg_loss_pct": -25.0,

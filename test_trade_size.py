@@ -70,7 +70,7 @@ class TradeSize(unittest.TestCase):
         import live_params
         self.assertEqual(config.MIN_WINRATE, 70.0)
         self.assertEqual(sorted(live_params.DEFAULT_ALLOWED_SETUPS),
-                         ["QCOM:call", "SPX:call", "SPY:call", "TSLA:put"])
+                         ["SPY:call", "TSLA:put"])
 
 
 if __name__ == "__main__":

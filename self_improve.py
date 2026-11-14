@@ -271,7 +271,12 @@ def run_checks(files: list) -> bool:
                      # a live alert fires between bar boundaries: the grader
                      # called that a gap on every row and graded nothing in
                      # 270 nightly passes.
-                     "test_grading_entry_alignment.py"):
+                     "test_grading_entry_alignment.py",
+                     # the six month review: spy calls and tsla puts only, a
+                     # real bid or no alert, one alert a day, no new sniper
+                     # entries, and a text to the owner when the monitor
+                     # keeps failing.
+                     "test_fewer_better_alerts.py"):
             r = subprocess.run([PYEXE, test], cwd=REPO, timeout=600,
                                capture_output=True, text=True, errors="replace")
             if r.returncode != 0:

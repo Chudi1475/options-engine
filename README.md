@@ -42,7 +42,7 @@ What it does each trading day (ET):
   show the option's live bid/ask + a limit price, and size every trade so
   a full stop-out costs exactly 3% of the account (`/setaccount`),
   which is about 6.00% of it per trade at the live stop.
-  Live allow-list: QCOM:call, SPX:call, SPY:call, TSLA:put.
+  Live allow-list: SPY:call, TSLA:put.
 - **all day**, every alert becomes a tracked position (`positions.json`,
   survives restarts). The bot texts each exit step: **SELL HALF at +25%**,
   then the runner runs until it gives back 40 points from its peak
