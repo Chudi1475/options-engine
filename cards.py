@@ -460,6 +460,33 @@ def _winrate_footer(stats: dict) -> str:
             f"{exits}, prices modeled, not real fills)")
 
 
+def one_contract_line(pos):
+    """The exit plan for somebody holding ONE contract, in dollars.
+
+    Half of one contract cannot be sold, so steps 1 and 2 above do not exist
+    for a small account. The honest one-contract version of the same plan is:
+    the whole thing comes off at the first target, and the stop is unchanged.
+    Both prices are worked out from the entry price on this card, the first
+    target in config and this trade's own stop, so nothing here is typed by
+    hand. A resting limit sell is the one exit that still works after the
+    phone goes back in the pocket.
+
+    Returns None rather than raising: a convenience line must never be able to
+    cost anybody the alert."""
+    try:
+        mid = float(pos.entry_mid)
+        if not mid > 0:
+            return None
+        tp = config.TP_HALF_PCT
+        stop = poslib.stop_level(pos)
+        return (f"☝️ ONLY 1 CONTRACT? You cannot sell half. Put a limit sell "
+                f"on all of it at ${mid * (1 + tp / 100):.2f} (+{tp:g}%). "
+                f"Get out if it falls to ${mid * (1 + stop / 100):.2f} "
+                f"({stop:g}%).")
+    except Exception:                                           # noqa: BLE001
+        return None
+
+
 def entry_card(setup, pos, quote, stats: dict, risk_mode: str,
                mode_reason: str, expiry: date, today: date,
                news_lines=None, record=None) -> str:
@@ -493,6 +520,9 @@ def entry_card(setup, pos, quote, stats: dict, risk_mode: str,
                  f"{gb:g} points from its peak "
                  f"({strategy_spec.get().giveback_example()})")
     lines.append(f"3️⃣ STOP: {poslib.stop_level(pos):g}% → sell everything")
+    one = one_contract_line(pos)
+    if one:
+        lines.append(one)
     if expiry == today:
         lines.append(f"4️⃣ expires today → I warn you "
                      f"{config.EXPIRY_WARN_MINUTES} min before close")

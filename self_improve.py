@@ -280,7 +280,11 @@ def run_checks(files: list) -> bool:
                      # issues 9 and 10: the version name in one place, and
                      # /charges, the owner's plain-words cost breakdown built
                      # only from the cost rows the bot already writes.
-                     "test_charges.py"):
+                     "test_charges.py",
+                     # one contract cannot be halved: the entry card gives the
+                     # one-contract exit in dollars, from the entry price, the
+                     # first target and the trade's own stop.
+                     "test_one_contract.py"):
             r = subprocess.run([PYEXE, test], cwd=REPO, timeout=600,
                                capture_output=True, text=True, errors="replace")
             if r.returncode != 0:
