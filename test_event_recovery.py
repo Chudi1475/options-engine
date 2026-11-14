@@ -249,7 +249,10 @@ reset_all()
 def _stub_entry_path(svc, card="ENTRY CARD"):
     """Make open_position deterministic: no chain, no news, no scoreboard."""
     scanner.quotes.nearest_listed_expiry = lambda t, d: d
-    scanner.quotes.get_option_quote = lambda *a, **k: None
+    # a live bid at the model price: an entry alert needs a real quote now
+    # (config.require_live_quote), and these cases are about the journal
+    scanner.quotes.get_option_quote = lambda *a, **k: scanner.quotes.Quote(
+        bid=1.20, ask=1.30, mid=1.25, source="test quote", is_estimate=False)
     scanner.quotes.estimate_premium = lambda *a, **k: 1.25
     scanner.news.earnings_inside = lambda *a, **k: (False, None)
     scanner.news.hot_headlines = lambda *a, **k: []
