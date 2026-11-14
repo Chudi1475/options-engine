@@ -82,8 +82,17 @@ RUNNER_GIVEBACK_PCT = _f("RUNNER_GIVEBACK_PCT", 40.0)  # after banking half at +
                                              # peak (backtest: beats the momentum-flip
                                              # trail — +~15% total return at the same
                                              # ~75% win rate, same drawdown)
-RISK_PER_TRADE_PCT = _f("RISK_PER_TRADE_PCT", 1.0)    # full stop-out costs 1% of account
-CORRELATED_RISK_PCT = _f("CORRELATED_RISK_PCT", 0.5)  # risk when same-direction trade already open
+RISK_PER_TRADE_PCT = _f("RISK_PER_TRADE_PCT", 3.0)    # full stop-out costs 3% of account.
+                                             # Owner decision 2026-11-13, issue
+                                             # #11: "switch to larger trades",
+                                             # he chose 3% over 1%. At the -50
+                                             # stop that is about 6% of the
+                                             # account per position. Sizing is
+                                             # a suggestion on the card only;
+                                             # it never changes which setups
+                                             # alert.
+CORRELATED_RISK_PCT = _f("CORRELATED_RISK_PCT", 1.5)  # risk when same-direction trade already
+                                             # open: stays half of the full risk
 SPREAD_COST_PCT = _f("SPREAD_COST_PCT", 4.0)  # est. round-trip cost of crossing the spread (live stats)
 MIN_WINRATE = _f("MIN_WINRATE", 70.0)        # never alert below this backtested win rate
 MIN_PREMIUM = _f("MIN_PREMIUM", 1.00)        # never alert on a contract cheaper
