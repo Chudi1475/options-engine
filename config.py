@@ -43,6 +43,10 @@ def _f(name: str, default: float) -> float:
 
 # ---------------------------- CONFIG ----------------------------
 TP_HALF_PCT = _f("TP_HALF_PCT", 25.0)        # sell HALF when option is +25% over entry mid
+# The name of this version, owner's pick, issue 9. One place, so the help
+# list, the health text and the boot log can never disagree about it.
+VERSION_NAME = "Sniper 2.0"
+
 DEFAULT_STOP_PCT = -50.0                     # owner decision, issue #3. Kept equal
                                              # to the literal on the next line,
                                              # which is what release_manifest

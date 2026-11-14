@@ -1840,7 +1840,7 @@ class Service:
         except (KeyError, TypeError, ValueError):
             hb_disp = "n/a"
         lines = [
-            "🩺 BOT HEALTH",
+            f"🩺 BOT HEALTH ({config.VERSION_NAME})",
             f"Now: {now.astimezone(CT):%a %I:%M %p CT}",
             f"Last heartbeat: {hb_disp}",
             (f"Feed last OK: {last_ok.astimezone(CT):%I:%M %p CT}" if last_ok
@@ -2368,7 +2368,8 @@ class Service:
     ADMIN_CMDS = {"/adduser", "/removeuser", "/users", "/risk", "/setaccount",
                   "/test", "/health", "/requests", "/approve", "/reject",
                   "/done", "/reqfrom", "/backlog", "/proposals", "/reload",
-                  "/brain", "/calendar", "/closed", "/open", "/catalysts"}
+                  "/brain", "/calendar", "/closed", "/open", "/catalysts",
+                  "/charges", "/cost", "/costs", "/bill"}
 
     def run_command(self, cmd: str, args: str, chat_id: str = ""):
         if cmd in self.ADMIN_CMDS and not telegram.is_owner(chat_id):
@@ -2386,6 +2387,11 @@ class Service:
             return catalyst_watch.summary_text()
         if cmd == "/calendar":
             return self.cmd_calendar()
+        if cmd in ("/charges", "/cost", "/costs", "/bill"):
+            # issue 10: what the bot costs, in plain words. owner only,
+            # the ADMIN_CMDS gate above already turned everyone else away.
+            import charges
+            return charges.charges_text()
         if cmd == "/adduser":
             return self.cmd_adduser(args)
         if cmd == "/removeuser":
@@ -5111,7 +5117,8 @@ class Service:
         # getUpdates and send from a copy that turned out to be the loser one
         # tick later.
         self._enter_starting()
-        print("Daemon mode: running around the clock. Commands answered "
+        print(f"{config.VERSION_NAME}. "
+              "Daemon mode: running around the clock. Commands answered "
               "any time; sessions run on trading days 8:31-15:12 CT.")
         while True:
             now = et_now()

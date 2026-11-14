@@ -639,7 +639,7 @@ def morning_card(mode: str, reason: str, today: date, window_ct: str = "",
 
 def help_card() -> str:
     return "\n".join([
-        "Commands I understand:",
+        f"{config.VERSION_NAME}. Commands I understand:",
         "/setaccount 25000 - set your account size (sizes cards in dollars)",
         "/risk green|yellow|red [reason] - override today's risk mode",
         "/status - risk mode, account, open positions right now",
@@ -655,6 +655,7 @@ def help_card() -> str:
         "/<symbol> - read + plan on ANY stock, ETF, fx, gold, or crypto "
         "(e.g. /aapl /nvda /btc /eth), or just ask me for a plan on it",
         "/health - bot self-check: feed, last heartbeat, today's alerts (owner)",
+        "/charges - what I cost to run, in plain words (owner)",
         "/score - your personal win/loss record (I keep it for you)",
         "/fill 2 @ 1.35 - log what you ACTUALLY got filled at, optional. Or "
         "just reply to the alert card with it. /fill on its own explains it",
