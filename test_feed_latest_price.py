@@ -9,7 +9,7 @@ no stop, no exit card, no grade. SPX kept working only because an index symbol
 short circuits before the bad name.
 
 Every check here runs with a stand-in Alpaca client, the configuration the
-gate never had. The first two fail on the build that shipped the bug.
+gate never had. Five of the seven fail on the build that shipped the bug.
 """
 
 import os as _bot_test_os  # NO TEST MAY EVER TEXT A REAL PERSON:
