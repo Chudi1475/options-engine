@@ -26,7 +26,13 @@ def evaluate_bars(*, entry, stop, direction, targets, bars, entry_at, horizon_at
     if not tiers: raise ValueError('at least one target required')
     if any(not math.isfinite(v) or sign*(v-entry)<=0 for v in tiers.values()):raise ValueError('invalid target')
     hit={k:None for k in tiers}; returns={k:None for k in tiers}; uncertain=[]; mfe=0.; stopped=False
-    last_close=None;last_end=None; used=0; prior=None; expected=start; path_gap=False
+    # The first bar that can count is the first WHOLE bar after entry, which
+    # opens on the next bar boundary, not at the entry second. Expecting a bar
+    # stamped at the entry time itself (14:10:21) called a gap on every live
+    # alert, used zero bars and graded nothing: 0 rows in 270 nightly passes.
+    step=timedelta(minutes=bar_minutes); into=(start-datetime(1970,1,1,tzinfo=timezone.utc))%step
+    first_bar=start if not into else start+(step-into)
+    last_close=None;last_end=None; used=0; prior=None; expected=first_bar; path_gap=False
     for b in sorted(bars,key=lambda x:timestamp(x['at'])):
         at=timestamp(b['at']);bend=at+timedelta(minutes=bar_minutes)
         if at < start or bend>end:continue

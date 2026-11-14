@@ -263,7 +263,15 @@ def run_checks(files: list) -> bool:
                      # issue 11, bigger trades: a full stop-out costs 3% of the
                      # account, correlated trades stay half size, and the size
                      # never touches which setups alert.
-                     "test_trade_size.py"):
+                     "test_trade_size.py",
+                     # the live price read with the alpaca keys set, the
+                     # configuration the gate strips: an undefined name there
+                     # killed the monitor on every stock ticker for two months.
+                     "test_feed_latest_price.py",
+                     # a live alert fires between bar boundaries: the grader
+                     # called that a gap on every row and graded nothing in
+                     # 270 nightly passes.
+                     "test_grading_entry_alignment.py"):
             r = subprocess.run([PYEXE, test], cwd=REPO, timeout=600,
                                capture_output=True, text=True, errors="replace")
             if r.returncode != 0:
