@@ -160,7 +160,16 @@ def _gate_ok(ticker, direction, allowed=None):
     if round(old["win_rate"]) < config.MIN_WINRATE:
         return False, old
     exp = (new or old)["expectancy_pct"]
-    return exp > 0, old
+    if exp <= 0:
+        return False, old
+    # the scanner's last check: the setup's own recent live results. Same
+    # rule from the same function, and a book that cannot answer changes
+    # nothing, exactly as in gate_stats.
+    try:
+        live_ok, _ = scoreboard.live_gate(PositionBook(), ticker, direction)
+    except Exception:                                           # noqa: BLE001
+        live_ok = True
+    return live_ok, old
 
 
 def _weighted_pct(legs, entry_prem):

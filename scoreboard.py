@@ -96,6 +96,46 @@ def setup_record(book: PositionBook, ticker: str, direction: str):
             "ungraded": len(closed) - len(graded)}
 
 
+def recent_record(book: PositionBook, ticker: str, direction: str, last_n: int):
+    """setup_record's count over only the most recent `last_n` graded trades.
+
+    The all-time tally mixes rule eras (the old -90 stop, estimate-priced
+    entries), so the gate below reads the recent stretch instead. Ungraded
+    trades are left out exactly as setup_record leaves them out. None when
+    nothing is graded."""
+    key = f"{ticker}:{direction}"
+    graded = [p for p in book.closed()
+              if p.setup_key() == key and p.final_pnl_pct is not None]
+    graded = graded[-int(last_n):] if last_n and last_n > 0 else []
+    if not graded:
+        return None
+    wins = sum(1 for p in graded if p.final_pnl_pct > 0)
+    return {"trades": len(graded), "wins": wins,
+            "win_rate": 100.0 * wins / len(graded)}
+
+
+def live_gate(book: PositionBook, ticker: str, direction: str):
+    """(may_alert, recent record or None): the setup's OWN live results.
+
+    Owner instruction 2026-11-15. The backtest floor decides whether a setup
+    is good on paper; this decides whether it is still good in real alerts. A
+    setup is blocked once its last LIVE_GATE_WINDOW graded trades hit under
+    MIN_WINRATE, rounded the way every card rounds it. It is not judged at all
+    until it has LIVE_STATS_MIN_SETUP graded trades, so three unlucky alerts
+    cannot switch a setup off. LIVE_GATE_WINDOW = 0 turns the check off.
+
+    A blocked setup takes no new trades, so its record stops moving and it
+    stays blocked until the owner turns it back on. That is deliberate: coming
+    back is a decision, not something a quiet week does on its own."""
+    window = int(config.LIVE_GATE_WINDOW)
+    if window <= 0:
+        return True, None
+    rec = recent_record(book, ticker, direction, window)
+    if rec is None or rec["trades"] < config.LIVE_STATS_MIN_SETUP:
+        return True, rec
+    return round(rec["win_rate"]) >= config.MIN_WINRATE, rec
+
+
 def all_setup_records(book: PositionBook) -> dict:
     """Every setup's running record, keyed by setup key, for the daily retally."""
     out = {}
