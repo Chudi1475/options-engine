@@ -142,6 +142,10 @@ GAP_UP_SKIP_PCT = _f("GAP_UP_SKIP_PCT", 1.0) # stand aside when SPX opens this f
                                              # 0 disables the rule.
 LIVE_STATS_MIN_TOTAL = 30                    # closed signals before live stats replace the backtest
 LIVE_STATS_MIN_SETUP = 10                    # and at least this many for the specific setup
+LIVE_GATE_WINDOW = int(_f("LIVE_GATE_WINDOW", 20))  # a setup stops alerting when its last
+                                             # this-many graded live trades hit under
+                                             # MIN_WINRATE. Judged only once it has
+                                             # LIVE_STATS_MIN_SETUP of them. 0 = off.
 POLL_SECONDS = int(_f("POLL_SECONDS", 15))   # main loop cadence
 NEWS_POLL_SECONDS = int(_f("NEWS_POLL_SECONDS", 12))  # breaking-news scan cadence
                                              # (own thread; lower = faster but

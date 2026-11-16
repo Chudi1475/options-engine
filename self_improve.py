@@ -284,7 +284,7 @@ def run_checks(files: list) -> bool:
                      # one contract cannot be halved: the entry card gives the
                      # one-contract exit in dollars, from the entry price, the
                      # first target and the trade's own stop.
-                     "test_one_contract.py"):
+                     "test_one_contract.py", "test_live_gate.py"):
             r = subprocess.run([PYEXE, test], cwd=REPO, timeout=600,
                                capture_output=True, text=True, errors="replace")
             if r.returncode != 0:

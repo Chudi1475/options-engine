@@ -2996,6 +2996,24 @@ class Service:
                   f"{rules} in testing, skipped, not forcing it.")
             codes.append("expectancy_not_positive")
             return None
+        # the setup's own recent live results (owner, 2026-11-15). A book that
+        # cannot answer leaves the gate exactly where the backtest put it.
+        try:
+            live_ok, live = scoreboard.live_gate(self.book, setup.ticker,
+                                                 setup.direction)
+        except Exception as e:                                 # noqa: BLE001
+            print(f"{now:%H:%M:%S} {key}: live record unreadable "
+                  f"({type(e).__name__}), live check skipped.")
+            live_ok, live = True, None
+        vals["live_gate_window"] = config.LIVE_GATE_WINDOW
+        vals["live_recent_trades"] = live["trades"] if live else 0
+        vals["live_recent_wins"] = live["wins"] if live else 0
+        if not live_ok:
+            print(f"{now:%H:%M:%S} {setup.ticker} {setup.direction}: only "
+                  f"{live['wins']} of its last {live['trades']} live alerts "
+                  f"won, below {config.MIN_WINRATE:.0f}%, skipped.")
+            codes.append("live_win_rate_below_floor")
+            return None
         return stats
 
     # ---------- W06: what the recorder needs to know about this build ----------
@@ -3013,6 +3031,7 @@ class Service:
             return ctx
         policy = json.dumps({
             "min_winrate": config.MIN_WINRATE,
+            "live_gate_window": config.LIVE_GATE_WINDOW,
             "tp_half_pct": config.TP_HALF_PCT,
             "stop_pct": config.STOP_PCT,
             "runner_giveback_pct": config.RUNNER_GIVEBACK_PCT,
