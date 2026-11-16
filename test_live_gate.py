@@ -145,6 +145,37 @@ class InTheScanner(unittest.TestCase):
         self.assertIsNotNone(self._gate(Angry()))
         self.assertIsNotNone(self._gate(None))
 
+    def test_the_owner_is_told_once_a_day_when_a_setup_is_held_back(self):
+        sent = []
+        report = {"per_setup": {"SPY:call": dict(self.GOOD)}}
+        svc = types.SimpleNamespace(
+            backtest_old=report, backtest_new=report,
+            ALLOWED_SETUPS={"SPY:call"}, book=book_of("SPY:call", "WWWWWWLLLL"),
+            _hb_owner=sent.append)
+        seen = set()
+        svc._hb_warned_once = lambda k, d: (k, d) in seen or seen.add((k, d))
+        svc._live_gate_tell_owner = types.MethodType(
+            scanner.Service._live_gate_tell_owner, svc)
+        setup = types.SimpleNamespace(ticker="SPY", direction="call")
+        scanner.Service.gate_stats(svc, setup)
+        scanner.Service.gate_stats(svc, setup)
+        self.assertEqual(len(sent), 1)
+        self.assertIn("6 of its last 10", sent[0])
+        self.assertIn("did NOT send", sent[0])
+        self.assertNotIn("—", sent[0])
+
+    def test_health_shows_where_each_setup_stands(self):
+        book = FakeBook(book_of("SPY:call", "WWWWWWLLLL").closed()
+                        + book_of("TSLA:put", "W" * 12).closed())
+        svc = types.SimpleNamespace(
+            ALLOWED_SETUPS={"SPY:call", "TSLA:put", "QCOM:call"}, book=book)
+        lines = scanner.Service.live_gate_lines(svc)
+        self.assertIn("SPY call: 6 of last 10 won, SWITCHED OFF", lines)
+        self.assertIn("TSLA put: 12 of last 12 won, alerting", lines)
+        self.assertIn("QCOM call: no graded alerts yet", lines)
+        src = Path(scanner.__file__).read_text(encoding="utf-8")
+        self.assertIn("lines += self.live_gate_lines()", src)
+
     def test_the_policy_fingerprint_covers_the_window(self):
         src = Path(scanner.__file__).read_text(encoding="utf-8")
         self.assertIn('"live_gate_window": config.LIVE_GATE_WINDOW', src)

@@ -1855,6 +1855,7 @@ class Service:
             f"Next close: {self._next_closure_line(now.date())}",
             config.api_usage_line(),
         ]
+        lines += self.live_gate_lines()
         # the durable event picture. unknown deliveries and orphans are the two
         # things nothing else in this text would ever show, and an unknown
         # delivery in particular is a card that may or may not have arrived, so
@@ -2000,6 +2001,50 @@ class Service:
         except Exception as e:                                 # noqa: BLE001
             print(f"{now:%H:%M:%S} monitor alarm fault (ignored): {e}")
             return 0
+
+    def _live_gate_tell_owner(self, key, live, now):
+        """Text the owner when a setup's own record has switched it off.
+
+        Without this a blocked setup just goes quiet, and quiet looks the same
+        as "no setup formed today". Once a day per setup, only on a day the
+        setup actually formed and was held back. Never raises: it runs inside
+        the eligibility check."""
+        try:
+            if self._hb_warned_once(f"live_gate:{key}", str(now.date())):
+                return
+            ticker, _, direction = key.partition(":")
+            self._hb_owner(
+                f"Heads up: a {ticker} {direction} setup formed and I did "
+                f"NOT send it. Only {live['wins']} of its last "
+                f"{live['trades']} graded alerts won, and my floor is "
+                f"{config.MIN_WINRATE:.0f}%. It stays off until you turn it "
+                "back on (LIVE_GATE_WINDOW=0 turns this check off).")
+        except Exception as e:                                 # noqa: BLE001
+            print(f"{now:%H:%M:%S} live gate notice fault (ignored): {e}")
+
+    def live_gate_lines(self) -> list:
+        """One /health line per alerting setup: its recent live record and
+        whether that record still lets it alert."""
+        out = []
+        try:
+            window = int(config.LIVE_GATE_WINDOW)
+            if window <= 0:
+                return ["Live record check: off"]
+            for key in sorted(self.ALLOWED_SETUPS):
+                ticker, _, direction = key.partition(":")
+                ok, rec = scoreboard.live_gate(self.book, ticker, direction)
+                if rec is None:
+                    out.append(f"{ticker} {direction}: no graded alerts yet")
+                elif rec["trades"] < config.LIVE_STATS_MIN_SETUP:
+                    out.append(f"{ticker} {direction}: {rec['wins']} of "
+                               f"{rec['trades']} won, too few to judge")
+                else:
+                    out.append(f"{ticker} {direction}: {rec['wins']} of last "
+                               f"{rec['trades']} won, "
+                               f"{'alerting' if ok else 'SWITCHED OFF'}")
+        except Exception as e:                                 # noqa: BLE001
+            out.append(f"Live record check: cannot be read ({type(e).__name__})")
+        return out
 
     def _monitor_ok(self, pos):
         """A clean cycle clears the streak, so only an unbroken run alarms."""
@@ -3013,6 +3058,7 @@ class Service:
                   f"{live['wins']} of its last {live['trades']} live alerts "
                   f"won, below {config.MIN_WINRATE:.0f}%, skipped.")
             codes.append("live_win_rate_below_floor")
+            Service._live_gate_tell_owner(self, key, live, now)
             return None
         return stats
 
