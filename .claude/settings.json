@@ -10,5 +10,12 @@
         ]
       }
     ]
+  },
+  "env": {
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "1000000",
+    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "60"
+  },
+  "enabledPlugins": {
+    "cc-plugin-you-should-know@builtin": true
   }
 }
