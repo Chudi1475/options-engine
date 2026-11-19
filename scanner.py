@@ -2046,6 +2046,34 @@ class Service:
             out.append(f"Live record check: cannot be read ({type(e).__name__})")
         return out
 
+    def _guarded(self, path, fn, now):
+        """Run one money-critical step of the cycle on its own.
+
+        Entry scan and position monitor used to share the cycle's one try
+        block, so an exception in the scan skipped that cycle's stop check
+        too, and the only trace was a printed line. Now each runs alone, and
+        MONITOR_ALARM_AFTER failures in a row text the owner once a day, the
+        same way a single position's broken price check already does. Never
+        raises."""
+        fails = self.__dict__.setdefault("_path_fails", {})
+        try:
+            fn(now)
+            fails.pop(path, None)
+        except Exception as e:                                 # noqa: BLE001
+            n = fails.get(path, 0) + 1
+            fails[path] = n
+            print(f"{now:%H:%M:%S} {path} error (continuing): {e}")
+            try:
+                if n == max(1, int(config.MONITOR_ALARM_AFTER)) and not \
+                        self._hb_warned_once(f"path_error:{path}",
+                                             str(now.date())):
+                    self._hb_owner(
+                        f"Heartbeat: my {path} has failed {n} times in a row "
+                        f"({str(e)[:120]}). I keep running, but until it "
+                        "works this part of the bot is not doing its job.")
+            except Exception as e2:                            # noqa: BLE001
+                print(f"{now:%H:%M:%S} path alarm fault (ignored): {e2}")
+
     def _monitor_ok(self, pos):
         """A clean cycle clears the streak, so only an unbroken run alarms."""
         fails = self.__dict__.get("_monitor_fails")
@@ -5047,9 +5075,10 @@ class Service:
                     # a retry backlog (each queued send can block ~10s) or a
                     # slow chat command (a photo/assistant reply can block secs)
                     if self.cfg.entry_start <= now.time() <= self.cfg.entry_end:
-                        self.scan_entries(now)
+                        self._guarded("entry scan", self.scan_entries, now)
                     if now.time() >= MONITOR_START:
-                        self.monitor_positions(now)
+                        self._guarded("position monitor",
+                                      self.monitor_positions, now)
                     self.maybe_catalyst_watch(now)
                     self.flush_pending_bg()
                     self.handle_commands()

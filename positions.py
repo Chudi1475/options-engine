@@ -321,6 +321,17 @@ def _may_write() -> bool:
         return True
 
 
+def _row(p) -> dict:
+    """One position as the dict that goes into positions.json.
+
+    dataclasses.asdict deep-copies every nested dict on every row, and save()
+    runs every 15 s while a trade is open, so on the 261-row book that copy
+    was about half of each save. Position has no nested dataclasses, only
+    plain dicts that json writes the same either way, so a shallow dict gives
+    byte-identical output for half the work."""
+    return {f.name: getattr(p, f.name) for f in fields(p)}
+
+
 class PositionBook:
     def __init__(self, path=None):
         self.path = path or config.POSITIONS_FILE
@@ -452,7 +463,7 @@ class PositionBook:
             # which is one forgotten call away from the same bug.
             return False
         res = storage_io.write_json(self.path,
-                                    [asdict(p) for p in self.positions])
+                                    [_row(p) for p in self.positions])
         if not res.ok:
             print(f"PositionBook.save: could NOT persist {self.path.name}: "
                   f"{res.status} {res.error}")
