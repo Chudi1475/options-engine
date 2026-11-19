@@ -966,18 +966,21 @@ try:
         def json(self):
             return self._js
 
+    # the client reuses one requests.Session, so the fake goes on that
+    # session; a network call from here would be a test bug
+    rest = dfmod.AlpacaREST("k", "s")
     _orig_req_get = dfmod.requests.get
     try:
-        dfmod.requests.get = lambda *a, **k: _Resp(
+        dfmod.requests.get = None
+        rest.session.get = lambda *a, **k: _Resp(
             {"trade": {"p": 123.45, "t": "2026-06-11T14:02:00.5Z"}})
-        rest = dfmod.AlpacaREST("k", "s")
         px, ts = rest.latest_trade("TSLA")
         check("alpaca trade: price and ET timestamp parsed",
               px == 123.45 and ts is not None and ts.hour == 10
               and ts.minute == 2, f"got {px}/{ts}")
         check("alpaca trade: latest_price still returns the bare float",
               rest.latest_price("TSLA") == 123.45)
-        dfmod.requests.get = lambda *a, **k: _Resp({"trade": {"p": 9.5}})
+        rest.session.get = lambda *a, **k: _Resp({"trade": {"p": 9.5}})
         px, ts = rest.latest_trade("TSLA")
         check("alpaca trade: missing timestamp -> None, price intact",
               px == 9.5 and ts is None, f"got {px}/{ts}")
