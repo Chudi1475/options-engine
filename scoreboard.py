@@ -274,6 +274,11 @@ def weekly_report(book: PositionBook, backtest_old, backtest_new,
             add(f"This week's winner: {winner} rules by {abs(diff):.0f} points")
         if any(p.paper for p in week):
             add("[PAPER]: some or all of this week's signals were practice mode.")
+    # the higher take-profit test runs on recorded quotes and only measures;
+    # exit_shadow.weekly_lines never raises, so it cannot cost the report
+    import exit_shadow
+    add("")
+    lines.extend(exit_shadow.weekly_lines(book, today))
     if still_open:
         add("")
         add("Still open: " + ", ".join(

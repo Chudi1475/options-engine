@@ -1,0 +1,44 @@
+{
+  "kind": "SELECTION run: the candidates were picked on these trades, so these numbers flatter them. Out-of-sample starts 2026-11-21.",
+  "generated": "2026-11-22T04:05:41",
+  "trades": 43,
+  "first": "2026-09-15",
+  "last": "2026-11-20",
+  "rules": {
+    "now": {
+      "label": "bot plan today (half at +25, rest on 40 pt drop)",
+      "trades": 43,
+      "avg_pct": 30.6,
+      "win_rate": 88.4,
+      "avg_win_pct": 41.4
+    },
+    "one_now": {
+      "label": "1 contract, sell all at +25 (today's card)",
+      "trades": 43,
+      "avg_pct": 20.5,
+      "win_rate": 88.4,
+      "avg_win_pct": 30.0
+    },
+    "one_trail20": {
+      "label": "1 contract, past +25 sell on a 20 pt drop",
+      "trades": 43,
+      "avg_pct": 29.7,
+      "win_rate": 86.0,
+      "avg_win_pct": 41.5
+    },
+    "one_trail30": {
+      "label": "1 contract, past +25 sell on a 30 pt drop",
+      "trades": 43,
+      "avg_pct": 36.2,
+      "win_rate": 81.4,
+      "avg_win_pct": 52.3
+    },
+    "third": {
+      "label": "2+ contracts, sell a third at +25, rest on 40 pt drop",
+      "trades": 43,
+      "avg_pct": 33.9,
+      "win_rate": 83.7,
+      "avg_win_pct": 47.8
+    }
+  }
+}
