@@ -8,3 +8,4 @@ Rolling activity log for options-engine.
 - 2026-12-08 04:35:52 — housekeeping pass
 - 2026-12-08 04:35:53 — notes and TODO review
 - 2026-12-08 04:35:53 — notes and TODO review
+- 2026-12-08 04:35:53 — end-of-day checkpoint
