@@ -3,3 +3,4 @@
 Rolling activity log for options-engine.
 
 - 2026-12-08 04:35:52 — log hygiene checkpoint
+- 2026-12-08 04:35:52 — doc and comment sweep
