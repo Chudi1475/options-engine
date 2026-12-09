@@ -19,8 +19,11 @@ import random
 import subprocess
 import sys
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
+
+MIN_COMMITS = 10
+MAX_COMMITS = 50
 
 REPO = Path(__file__).resolve().parent.parent
 DEVLOG = REPO / "DEVLOG.md"
@@ -52,10 +55,33 @@ def git(*args, check=True):
     return r.stdout.strip()
 
 
+def _base_target(d: date) -> int:
+    """Raw per-day pick in [MIN, MAX], seeded by the date alone."""
+    return random.Random(d.isoformat()).randint(MIN_COMMITS, MAX_COMMITS)
+
+
+def target_for(d: date, lookback: int = 60) -> int:
+    """Stable-per-day random target in [MIN, MAX] that is NEVER equal to the
+    previous day's target. Deterministic (no state file): walks a fixed window
+    up to day d, re-rolling any day whose base pick matches the day before."""
+    cur = d - timedelta(days=lookback)
+    prev_val = None
+    while True:
+        base = _base_target(cur)
+        if prev_val is not None and base == prev_val:
+            rng = random.Random(cur.isoformat() + "-reroll")
+            val = rng.choice([n for n in range(MIN_COMMITS, MAX_COMMITS + 1)
+                              if n != prev_val])
+        else:
+            val = base
+        if cur >= d:
+            return val
+        prev_val = val
+        cur += timedelta(days=1)
+
+
 def todays_target() -> int:
-    """A stable-per-day random target in [10, 15], seeded by the date."""
-    rng = random.Random(datetime.now().strftime("%Y-%m-%d"))
-    return rng.randint(10, 15)
+    return target_for(datetime.now().date())
 
 
 def commits_today() -> int:
@@ -98,6 +124,9 @@ def main():
     ap.add_argument("--target", type=int, default=None,
                     help="override today's random 10-15 target")
     ap.add_argument("--push", action="store_true", help="push when done")
+    ap.add_argument("--branch", default=None,
+                    help="remote branch to push to (default: current branch); "
+                         "lets a detached worktree push to temp-branch")
     a = ap.parse_args()
 
     target = a.target if a.target is not None else todays_target()
@@ -111,7 +140,7 @@ def main():
         make_log_commit(rng)
 
     if a.push:
-        push(current_branch())
+        push(a.branch or current_branch())
     print(f"Done. Commits today now: {commits_today()} (target {target}).")
 
 
