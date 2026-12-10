@@ -45,3 +45,4 @@ Rolling activity log for options-engine.
 - 2026-12-10 10:02:58 — test-surface review
 - 2026-12-10 10:02:58 — docstring tidy-up
 - 2026-12-10 10:02:58 — log hygiene checkpoint
+- 2026-12-10 10:02:58 — doc and comment sweep
