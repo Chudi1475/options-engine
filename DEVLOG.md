@@ -62,3 +62,4 @@ Rolling activity log for options-engine.
 - 2026-12-10 10:02:59 — routine maintenance checkpoint
 - 2026-12-10 10:02:59 — test-surface review
 - 2026-12-10 10:02:59 — notes and TODO review
+- 2026-12-10 10:02:59 — formatting and lint pass
