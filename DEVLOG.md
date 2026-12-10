@@ -60,3 +60,4 @@ Rolling activity log for options-engine.
 - 2026-12-10 10:02:59 — repo health check
 - 2026-12-10 10:02:59 — doc and comment sweep
 - 2026-12-10 10:02:59 — routine maintenance checkpoint
+- 2026-12-10 10:02:59 — test-surface review
