@@ -31,3 +31,4 @@ Rolling activity log for options-engine.
 - 2026-12-10 10:02:56 — docstring tidy-up
 - 2026-12-10 10:02:56 — watchlist and defaults review
 - 2026-12-10 10:02:56 — notes and TODO review
+- 2026-12-10 10:02:57 — config and dependency sanity check
