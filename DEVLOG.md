@@ -44,3 +44,4 @@ Rolling activity log for options-engine.
 - 2026-12-10 10:02:57 — repo health check
 - 2026-12-10 10:02:58 — test-surface review
 - 2026-12-10 10:02:58 — docstring tidy-up
+- 2026-12-10 10:02:58 — log hygiene checkpoint
