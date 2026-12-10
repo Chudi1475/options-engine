@@ -26,3 +26,4 @@ Rolling activity log for options-engine.
 - 2026-12-09 09:58:40 — formatting and lint pass
 - 2026-12-09 09:58:40 — config and dependency sanity check
 - 2026-12-09 09:58:41 — watchlist and defaults review
+- 2026-12-10 10:02:56 — notes and TODO review
