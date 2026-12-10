@@ -35,3 +35,4 @@ Rolling activity log for options-engine.
 - 2026-12-10 10:02:57 — log hygiene checkpoint
 - 2026-12-10 10:02:57 — notes and TODO review
 - 2026-12-10 10:02:57 — config and dependency sanity check
+- 2026-12-10 10:02:57 — watchlist and defaults review
