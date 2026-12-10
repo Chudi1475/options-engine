@@ -52,3 +52,4 @@ Rolling activity log for options-engine.
 - 2026-12-10 10:02:58 — doc and comment sweep
 - 2026-12-10 10:02:58 — routine maintenance checkpoint
 - 2026-12-10 10:02:58 — config and dependency sanity check
+- 2026-12-10 10:02:58 — watchlist and defaults review
