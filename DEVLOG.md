@@ -42,3 +42,4 @@ Rolling activity log for options-engine.
 - 2026-12-10 10:02:57 — notes and TODO review
 - 2026-12-10 10:02:57 — end-of-day checkpoint
 - 2026-12-10 10:02:57 — repo health check
+- 2026-12-10 10:02:58 — test-surface review
