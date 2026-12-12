@@ -143,6 +143,14 @@ def open_pr(today, n, topic, closes):
     return pr, branch
 
 
+def delete_branch(branch):
+    r = subprocess.run(["gh", "api", "-X", "DELETE",
+                        f"repos/{GH_REPO}/git/refs/heads/{branch}"],
+                       text=True, capture_output=True, cwd=REPO_DIR)
+    if r.returncode != 0:
+        print(f"could not delete branch {branch}: {r.stderr.strip()}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="print the plan only")
@@ -188,7 +196,7 @@ def main():
             api(f"pulls/{pr['number']}/merge", "PUT", merge_method="merge",
                 commit_title=f"Merge PR #{pr['number']}: {topic}")
             print(f"Merged PR #{pr['number']}")
-            sh("git", "push", "-q", "origin", "--delete", branch, check=False)
+            delete_branch(branch)
     finally:
         sh("git", "checkout", "-q", start_branch, check=False)
 
