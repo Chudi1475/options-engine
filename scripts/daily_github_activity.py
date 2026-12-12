@@ -2,8 +2,8 @@
 """Daily GitHub activity for options-engine: pull requests, issues, reviews.
 
 Run once a day by the scheduled session. No direct commits are made to the
-default branch. Each day picks a date-seeded total of 10-40 actions (stable if
-re-run, different day to day) and splits them at random between:
+default branch. Each day picks a date-seeded total of 30-60 actions (stable if
+re-run, different day to day; leaning high until BOOST_UNTIL) and splits them at random between:
 
     * pull requests: push the reused daily/activity branch with one
       checkpoint line in docs/activity/YYYY-MM.md, open a PR into the default
@@ -31,8 +31,10 @@ REPO_DIR = Path(__file__).resolve().parent.parent
 GH_REPO = "Chudi1475/options-engine"
 BASE = "temp-branch"
 LABEL = "daily-activity"
-MIN_ACTIONS = 10
-MAX_ACTIONS = 40
+MIN_ACTIONS = 30
+MAX_ACTIONS = 60
+# Until this date (UTC), days lean toward the top of the range.
+BOOST_UNTIL = "2027-04-12"
 PR_BRANCH = "daily/activity"
 PAUSE = 3  # seconds between write calls, to stay clear of GitHub abuse limits
 AUTHOR_NAME = "Chudi Duru"
@@ -84,9 +86,15 @@ def git(*args):
 
 
 def plan(today):
-    """Date-seeded split of 10-40 actions into PRs, issues and reviews."""
+    """Date-seeded split of 30-60 actions into PRs, issues and reviews.
+
+    Before BOOST_UNTIL the total is the higher of two rolls, so most days
+    land in the upper part of the range (average about 50 instead of 45).
+    """
     rng = random.Random(today + "-gh-activity")
     total = rng.randint(MIN_ACTIONS, MAX_ACTIONS)
+    if today < BOOST_UNTIL:
+        total = max(total, rng.randint(MIN_ACTIONS, MAX_ACTIONS))
     picks = rng.choices(["pr", "issue", "review"], weights=[4, 3, 3], k=total)
     prs, issues, reviews = (picks.count(k) for k in ("pr", "issue", "review"))
     while reviews > prs:  # a review needs a PR to sit on
