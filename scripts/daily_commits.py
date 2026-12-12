@@ -2,7 +2,7 @@
 """Daily activity helper for options-engine.
 
 A scheduled session runs this once a day. It tops up the number of commits
-made *today* to a per-day target that varies between 10 and 15 (seeded by the
+made *today* to a per-day target that varies between 10 and 40 (seeded by the
 date, so the number is stable if the job runs twice and differs day to day).
 Each top-up commit appends a dated line to DEVLOG.md.
 
@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 MIN_COMMITS = 10
-MAX_COMMITS = 50
+MAX_COMMITS = 40
 
 REPO = Path(__file__).resolve().parent.parent
 DEVLOG = REPO / "DEVLOG.md"
@@ -122,7 +122,7 @@ def push(branch: str):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--target", type=int, default=None,
-                    help="override today's random 10-15 target")
+                    help="override today's random 10-40 target")
     ap.add_argument("--push", action="store_true", help="push when done")
     ap.add_argument("--branch", default=None,
                     help="remote branch to push to (default: current branch); "
