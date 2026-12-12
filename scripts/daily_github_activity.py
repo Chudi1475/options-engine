@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Daily GitHub activity mix for options-engine: issues, pull requests, reviews.
+"""Daily GitHub activity for options-engine: pull requests, issues, reviews.
 
-Run by the daily scheduled session BEFORE scripts/daily_commits.py. Each day
-it does a date-seeded mix (stable if re-run, different day to day):
+Run once a day by the scheduled session. No direct commits are made to the
+default branch. Each day picks a date-seeded total of 10-40 actions (stable if
+re-run, different day to day) and splits them at random between:
 
-    * 1-2 pull requests: push a branch with one checkpoint line in
-      docs/activity/YYYY-MM.md, open a PR into the default branch, leave a
-      review comment on it (most days), merge it, delete the branch.
-    * 0-2 issues: open a maintenance-checkpoint issue. When a PR exists the
-      issue is linked from it ("Closes #N") and closes on merge; otherwise it
-      is closed right away.
+    * pull requests: push a daily/* branch with one checkpoint line in
+      docs/activity/YYYY-MM.md, open a PR into the default branch, merge it,
+      delete the branch.
+    * review comments on those PRs (never more reviews than PRs).
+    * issues: a maintenance-checkpoint issue. Linked from a PR ("Closes #N")
+      when one is available, otherwise closed right away.
 
-Idempotent per day: everything it creates carries the `daily-activity` label,
-and items already created today are counted before making more.
+Idempotent per day: everything carries the `daily-activity` label, and what
+was already done today is counted before doing more.
 
-Uses the `gh` CLI (`gh api`). PR files live in docs/activity/ so they never
-conflict with the DEVLOG.md commits that daily_commits.py makes.
+Uses the `gh` CLI (`gh api`).
 """
 import argparse
 import json
@@ -30,6 +30,9 @@ REPO_DIR = Path(__file__).resolve().parent.parent
 GH_REPO = "Chudi1475/options-engine"
 BASE = "temp-branch"
 LABEL = "daily-activity"
+MIN_ACTIONS = 10
+MAX_ACTIONS = 40
+PAUSE = 3  # seconds between write calls, to stay clear of GitHub abuse limits
 AUTHOR_NAME = "Chudi Duru"
 AUTHOR_EMAIL = "chudid777@gmail.com"
 
@@ -50,9 +53,8 @@ REVIEW_NOTES = [
 ]
 
 
-def sh(*args, check=True, input=None):
-    r = subprocess.run(list(args), text=True, capture_output=True, input=input,
-                       cwd=REPO_DIR)
+def sh(*args, check=True):
+    r = subprocess.run(list(args), text=True, capture_output=True, cwd=REPO_DIR)
     if check and r.returncode != 0:
         sys.exit(f"{' '.join(args[:3])} failed:\n{r.stderr.strip()}")
     return r.stdout.strip()
@@ -68,10 +70,30 @@ def api(path, method="GET", **fields):
                            cwd=REPO_DIR)
         if r.returncode == 0:
             return json.loads(r.stdout) if r.stdout.strip() else {}
-        err = r.stderr.strip()
-        print(f"gh api {method} {path} attempt {attempt + 1} failed: {err}")
-        time.sleep(2 ** attempt)
+        print(f"gh api {method} {path} attempt {attempt + 1} failed: "
+              f"{r.stderr.strip()}")
+        time.sleep(5 * 2 ** attempt)
     sys.exit(f"gh api {method} {path} failed after retries.")
+
+
+def git(*args):
+    return sh("git", "-c", f"user.name={AUTHOR_NAME}",
+              "-c", f"user.email={AUTHOR_EMAIL}", *args)
+
+
+def plan(today):
+    """Date-seeded split of 10-40 actions into PRs, issues and reviews."""
+    rng = random.Random(today + "-gh-activity")
+    total = rng.randint(MIN_ACTIONS, MAX_ACTIONS)
+    picks = rng.choices(["pr", "issue", "review"], weights=[4, 3, 3], k=total)
+    prs, issues, reviews = (picks.count(k) for k in ("pr", "issue", "review"))
+    while reviews > prs:  # a review needs a PR to sit on
+        reviews -= 1
+        prs += 1
+    if prs == 0:
+        issues -= 1
+        prs = 1
+    return rng, total, prs, issues, reviews
 
 
 def ensure_label():
@@ -83,16 +105,16 @@ def ensure_label():
 
 def created_today(today):
     """(issues, prs) with our label created today (UTC)."""
-    items = api(f"issues?state=all&labels={LABEL}&since={today}T00:00:00Z&per_page=100")
+    items = api(f"issues?state=all&labels={LABEL}&since={today}T00:00:00Z"
+                f"&per_page=100")
     items = [i for i in items if i["created_at"].startswith(today)]
     prs = [i for i in items if "pull_request" in i]
     issues = [i for i in items if "pull_request" not in i]
     return issues, prs
 
 
-def git(*args):
-    return sh("git", "-c", f"user.name={AUTHOR_NAME}",
-              "-c", f"user.email={AUTHOR_EMAIL}", *args)
+def reviews_on(pr_numbers):
+    return sum(1 for n in pr_numbers if api(f"pulls/{n}/reviews"))
 
 
 def open_pr(today, n, topic, closes):
@@ -109,9 +131,11 @@ def open_pr(today, n, topic, closes):
     git("add", str(f))
     git("commit", "-q", "-m", f"docs: {topic} ({today})")
     git("push", "-q", "origin", f"HEAD:refs/heads/{branch}")
-    body = f"Daily checkpoint: {topic}. Docs-only, adds one line to `{f.relative_to(REPO_DIR)}`."
+    body = (f"Daily checkpoint: {topic}. Docs-only, adds one line to "
+            f"`{f.relative_to(REPO_DIR)}`.")
     if closes:
         body += f"\n\nCloses #{closes}"
+    time.sleep(PAUSE)
     pr = api("pulls", "POST", title=f"docs: {topic} ({today})", head=branch,
              base=BASE, body=body)
     api(f"issues/{pr['number']}/labels", "POST", labels=[LABEL])
@@ -125,38 +149,42 @@ def main():
     a = ap.parse_args()
 
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    rng = random.Random(today + "-gh-activity")
-    want_prs = rng.randint(1, 2)
-    want_issues = rng.randint(0, 2)
-    review_prob = 0.75
-    print(f"Today's plan: {want_prs} PR(s), {want_issues} issue(s), "
-          f"reviews on ~{int(review_prob * 100)}% of PRs.")
+    rng, total, want_prs, want_issues, want_reviews = plan(today)
+    print(f"Today's plan: {total} actions = {want_prs} PR(s), "
+          f"{want_issues} issue(s), {want_reviews} review(s).")
     if a.dry_run:
         return
 
     start_branch = sh("git", "rev-parse", "--abbrev-ref", "HEAD")
     ensure_label()
     issues, prs = created_today(today)
-    print(f"Already today: {len(issues)} issue(s), {len(prs)} PR(s).")
+    have_reviews = reviews_on([p["number"] for p in prs])
+    print(f"Already today: {len(prs)} PR(s), {len(issues)} issue(s), "
+          f"{have_reviews} review(s).")
 
     new_issues = []
-    for k in range(len(issues), want_issues):
+    for _ in range(len(issues), want_issues):
         topic = rng.choice(TOPICS)
-        iss = api("issues", "POST", title=f"Maintenance checkpoint: {topic} ({today})",
+        time.sleep(PAUSE)
+        iss = api("issues", "POST",
+                  title=f"Maintenance checkpoint: {topic} ({today})",
                   body=f"Daily maintenance item: {topic}.", labels=[LABEL])
         print(f"Opened issue #{iss['number']}")
         new_issues.append(iss)
 
+    reviews_left = max(0, want_reviews - have_reviews)
     try:
         for n in range(len(prs) + 1, want_prs + 1):
             topic = rng.choice(TOPICS)
             closes = new_issues.pop(0)["number"] if new_issues else None
             pr, branch = open_pr(today, n, topic, closes)
-            if rng.random() < review_prob:
+            if reviews_left:
+                time.sleep(PAUSE)
                 api(f"pulls/{pr['number']}/reviews", "POST",
                     event="COMMENT", body=rng.choice(REVIEW_NOTES))
+                reviews_left -= 1
                 print(f"Reviewed PR #{pr['number']}")
-            time.sleep(3)  # let GitHub compute mergeability
+            time.sleep(PAUSE)  # also lets GitHub compute mergeability
             api(f"pulls/{pr['number']}/merge", "PUT", merge_method="merge",
                 commit_title=f"Merge PR #{pr['number']}: {topic}")
             print(f"Merged PR #{pr['number']}")
@@ -168,8 +196,9 @@ def main():
         api(f"issues/{iss['number']}", "PATCH", state="closed",
             state_reason="completed")
         print(f"Closed issue #{iss['number']}")
+    if reviews_left:
+        print(f"Note: {reviews_left} review(s) skipped, no new PR to review.")
 
-    # bring the merged PRs into the local default branch
     sh("git", "pull", "-q", "--ff-only", "origin", BASE, check=False)
     print("Done.")
 
