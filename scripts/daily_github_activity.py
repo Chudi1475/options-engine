@@ -5,9 +5,10 @@ Run once a day by the scheduled session. No direct commits are made to the
 default branch. Each day picks a date-seeded total of 10-40 actions (stable if
 re-run, different day to day) and splits them at random between:
 
-    * pull requests: push a daily/* branch with one checkpoint line in
-      docs/activity/YYYY-MM.md, open a PR into the default branch, merge it,
-      delete the branch.
+    * pull requests: push the reused daily/activity branch with one
+      checkpoint line in docs/activity/YYYY-MM.md, open a PR into the default
+      branch, merge it. Each PR is merged before the next opens, so the branch
+      always fast-forwards.
     * review comments on those PRs (never more reviews than PRs).
     * issues: a maintenance-checkpoint issue. Linked from a PR ("Closes #N")
       when one is available, otherwise closed right away.
@@ -32,6 +33,7 @@ BASE = "temp-branch"
 LABEL = "daily-activity"
 MIN_ACTIONS = 10
 MAX_ACTIONS = 40
+PR_BRANCH = "daily/activity"
 PAUSE = 3  # seconds between write calls, to stay clear of GitHub abuse limits
 AUTHOR_NAME = "Chudi Duru"
 AUTHOR_EMAIL = "chudid777@gmail.com"
@@ -118,7 +120,7 @@ def reviews_on(pr_numbers):
 
 
 def open_pr(today, n, topic, closes):
-    branch = f"daily/{today}-{n}"
+    branch = PR_BRANCH  # reused: cloud sessions may not delete branches
     git("fetch", "-q", "origin", BASE)
     git("checkout", "-q", "-B", branch, f"origin/{BASE}")
     f = REPO_DIR / "docs" / "activity" / f"{today[:7]}.md"
@@ -141,14 +143,6 @@ def open_pr(today, n, topic, closes):
     api(f"issues/{pr['number']}/labels", "POST", labels=[LABEL])
     print(f"Opened PR #{pr['number']}")
     return pr, branch
-
-
-def delete_branch(branch):
-    r = subprocess.run(["gh", "api", "-X", "DELETE",
-                        f"repos/{GH_REPO}/git/refs/heads/{branch}"],
-                       text=True, capture_output=True, cwd=REPO_DIR)
-    if r.returncode != 0:
-        print(f"could not delete branch {branch}: {r.stderr.strip()}")
 
 
 def main():
@@ -196,7 +190,6 @@ def main():
             api(f"pulls/{pr['number']}/merge", "PUT", merge_method="merge",
                 commit_title=f"Merge PR #{pr['number']}: {topic}")
             print(f"Merged PR #{pr['number']}")
-            delete_branch(branch)
     finally:
         sh("git", "checkout", "-q", start_branch, check=False)
 
