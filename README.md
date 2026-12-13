@@ -106,6 +106,14 @@ signals (and at least 10 for the specific setup).
 
 ## Tests
 
+On a fresh clone, set up once before running suites by hand:
+
+```
+pip install -r requirements-dev.txt   # pyflakes, which the lint suite requires
+python release_manifest.py            # release_manifest.json is gitignored; the
+                                      # provenance and trade recorder suites read it
+```
+
 ```
 python test_pipeline.py            # offline: every exit path, persistence, sizing
 python test_no_hardcoded_stats.py  # no hand-typed rule numbers in text surfaces
