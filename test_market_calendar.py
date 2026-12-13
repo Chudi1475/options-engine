@@ -464,7 +464,6 @@ try:
           config.api_daily_cap() == 60)
 
     # the daily ceiling, exercised against a real (temporary) state file
-    import json
     import tempfile
     _saved_state = config.STATE_FILE
     tmpdir = tempfile.mkdtemp()
