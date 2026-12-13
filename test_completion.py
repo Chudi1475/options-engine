@@ -5,7 +5,6 @@ os.environ['BOT_TEST_MODE'] = '1'
 os.environ['DATA_DIR'] = tempfile.mkdtemp(prefix='kelbot_completion_')
 import unittest
 from unittest.mock import patch
-from datetime import datetime, timezone
 import trade_recorder as tr
 import fill_journal as fj
 import forward_ledger as fl
