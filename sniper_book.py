@@ -41,7 +41,6 @@ Rules, matched to the config the 79% was measured under (chart_backtest_round6)
 Everything is guarded: a ledger fault must never break a scan or an alert.
 """
 
-import json
 from datetime import datetime, time as _time
 from zoneinfo import ZoneInfo
 
