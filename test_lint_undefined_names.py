@@ -23,6 +23,10 @@ except ImportError:                                              # pragma: no co
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 UNDEFINED = ("UndefinedName", "UndefinedLocal", "UndefinedExport")
+# scanner.py is the live path. A local assigned there and never read is how a
+# half-wired change looks (issue #42: bar_floor sat next to the candidate key
+# it was never part of), so that one module is held to no unused locals too.
+UNUSED_LOCAL_STRICT = ("scanner.py",)
 
 PRE_FIX_LATEST_PRICE = (
     "from datetime import datetime\n"
@@ -32,13 +36,13 @@ PRE_FIX_LATEST_PRICE = (
 )
 
 
-def check_source(src, name="<fixture>"):
-    """(undefined-name messages, files that would not parse)."""
+def check_source(src, name="<fixture>", kinds=UNDEFINED):
+    """(messages of the given pyflakes kinds, files that would not parse)."""
     hits, broken = [], []
 
     class Collect(flakes_reporter.Reporter):
         def flake(self, msg):
-            if type(msg).__name__ in UNDEFINED:
+            if type(msg).__name__ in kinds:
                 hits.append(str(msg))
 
         def syntaxError(self, filename, *args):
@@ -75,6 +79,21 @@ class NoUndefinedNames(unittest.TestCase):
             broken += b
         self.assertEqual(broken, [], "modules pyflakes could not parse")
         self.assertEqual(hits, [], "undefined names:\n" + "\n".join(hits))
+
+    def test_it_catches_a_dead_local(self):
+        src = "def f(now):\n    bar_floor = now\n    return 1\n"
+        hits, _ = check_source(src, kinds=("UnusedVariable",))
+        self.assertEqual(len(hits), 1)
+        self.assertIn("bar_floor", hits[0])
+
+    def test_live_path_has_no_unused_locals(self):
+        hits = []
+        for name in UNUSED_LOCAL_STRICT:
+            with open(os.path.join(HERE, name), encoding="utf-8-sig") as fh:
+                h, _ = check_source(fh.read(), name, kinds=("UnusedVariable",))
+            hits += h
+        self.assertEqual(hits, [], "unused locals on the live path:\n"
+                         + "\n".join(hits))
 
 
 if __name__ == "__main__":

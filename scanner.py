@@ -3118,11 +3118,10 @@ class Service:
             "old_bracket": self.old_bracket,
         }, sort_keys=True, default=str)
         phash = hashlib.sha256(policy.encode("utf-8")).hexdigest()[:16]
-        commit, deployment = "", ""
+        commit = ""
         res = storage_io.read_json(config.REPO_DIR / "release_manifest.json")
         if res.usable and isinstance(res.value, dict):
             commit = (res.value.get("source") or {}).get("commit") or ""
-            deployment = (res.value.get("deployed") or {}).get("deployment_id") or ""
         ctx = {
             "policy_hash": phash,
             # this bot has no declared strategy version string, so the version
@@ -3437,8 +3436,6 @@ class Service:
         # four (Astra section 5). decision_id is the strategy's commitment and
         # is deliberately NOT derived from it: multiple observations of a setup
         # are not permission to fire another trade.
-        bar_floor = now.replace(minute=now.minute - now.minute % 5, second=0,
-                                microsecond=0)
         candidate_id = trade_recorder.candidate_key(
             "momentum", setup.ticker, setup.direction, str(now.date()), bar_end)
         decision_id = event_journal.new_decision_id()
@@ -4336,7 +4333,7 @@ class Service:
                 except Exception as e:
                     print(f"{fired_at:%H:%M:%S} sniper selection not recorded "
                           f"for {yfs}: {e}")
-            results = self._deliver(intent, None, text=text)
+            self._deliver(intent, None, text=text)
             try:
                 fill_journal.note_signal(position_id=position_id, candidate_id=cid or "",
                     symbol=yfs, recipients=[dl.recipient_ref for dl in intent.deliveries()],
