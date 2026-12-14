@@ -199,7 +199,11 @@ class TheRecordNeverStopsTheAlert(unittest.TestCase):
 
     def test_a_book_that_raises_costs_the_line_not_the_trade(self):
         class Angry:
+            # both reads raise: setup_record counts from settled() (#56)
             def closed(self):
+                raise RuntimeError("volume gone")
+
+            def settled(self):
                 raise RuntimeError("volume gone")
         self.assertIsNone(self._service(Angry())._setup_record("TSLA", "put"))
 
