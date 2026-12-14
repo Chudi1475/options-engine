@@ -200,6 +200,24 @@ check("W00e every module the manifest describes is tracked by git",
       not untracked_modules, str(untracked_modules))
 
 # ---------------------------------------------------------------------------
+print("\n--- W00f. NO DEPRECATED CALLS: the builder runs clean on current Python ---")
+# issue #58: re.split with a positional maxsplit is deprecated on 3.13 and
+# slated to stop working; the dependency-version read is where it lived
+import warnings
+_dep_errors = []
+with warnings.catch_warnings():
+    warnings.simplefilter("error", DeprecationWarning)
+    try:
+        _versions = rm._installed_versions()
+    except DeprecationWarning as e:
+        _versions, _dep_errors = {}, [str(e)]
+check("W00f reading dependency versions raises no DeprecationWarning",
+      not _dep_errors, str(_dep_errors))
+check("W00f every declared dependency name parses to a bare package name",
+      _versions and all(re.fullmatch(r"[A-Za-z0-9_.-]+", n) for n in _versions),
+      str(sorted(_versions)))
+
+# ---------------------------------------------------------------------------
 print()
 if _failures:
     print(f"{len(_failures)} FAILED:")
