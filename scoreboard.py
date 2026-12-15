@@ -232,8 +232,14 @@ def weekly_report(book: PositionBook, backtest_old, backtest_new,
         add(f"Signals this week: {s['trades']} "
             f"({sum(1 for p in week if p.final_pnl_pct > 0)} wins, "
             f"{sum(1 for p in week if p.final_pnl_pct <= 0)} losses)")
-        add(f"Average win: {s['avg_win_pct']:+.0f}% | "
-            f"Average loss: {s['avg_loss_pct']:+.0f}%")
+        # _stats reports 0.0 for a side with no trades; on this card that
+        # read as a real "+0%" average. A week with no losses has none.
+        n_win = sum(1 for p in week if p.final_pnl_pct > 0)
+        win_txt = (f"{s['avg_win_pct']:+.0f}%" if n_win
+                   else "n/a (no wins)")
+        loss_txt = (f"{s['avg_loss_pct']:+.0f}%" if n_win < len(week)
+                    else "n/a (no losses)")
+        add(f"Average win: {win_txt} | Average loss: {loss_txt}")
         peaks = [p.mfe_pct for p in week if p.mfe_pct is not None]
         if peaks:
             avg_peak = sum(peaks) / len(peaks)
