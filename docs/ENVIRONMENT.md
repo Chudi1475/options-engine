@@ -30,6 +30,38 @@ otherwise.
 | `PAPER_MODE` | config.py | off: positions are live, not practice |
 | `OWNER_CHAT_ID` | telegram.py, self_improve.py | the first `TELEGRAM_CHAT_IDS` entry gets owner-only heads-ups |
 
+## Strategy and sizing knobs (owner decisions)
+
+Read in config.py through `_f(name, default)`: unset, or a value that is not a
+number, uses the default written on that line of config.py. These change what
+the bot alerts on and how it sizes, so they are owner decisions (see
+CLAUDE.md). The defaults are deliberately not copied here, so this page cannot
+disagree with the code.
+
+| Variable | What it sets |
+|---|---|
+| `TP_HALF_PCT` | sell half when the option is this far over the entry mid |
+| `STOP_PCT` | sell everything at this loss from the entry mid. Outside -100 to 0 is rejected with a log line and the default is used |
+| `RUNNER_GIVEBACK_PCT` | after the half is banked, how far the runner may give back from its peak |
+| `RISK_PER_TRADE_PCT` | account share a full stop-out costs |
+| `CORRELATED_RISK_PCT` | risk when a same-direction trade is already open |
+| `SPREAD_COST_PCT` | estimated round-trip spread cost used in live stats |
+| `MIN_WINRATE` | no alert below this backtested win rate |
+| `MIN_PREMIUM` | no alert on a contract cheaper than this |
+| `MAX_ALERTS_PER_DAY` | entry alerts per day |
+| `GAP_UP_SKIP_PCT` | stand aside when SPX opens this far up |
+| `LIVE_GATE_WINDOW` | how many recent live trades the live gate reads |
+
+## Timing and account
+
+| Variable | Read in | Default when unset |
+|---|---|---|
+| `POLL_SECONDS` | config.py (`_f`) | main loop cadence, default on its config.py line |
+| `NEWS_POLL_SECONDS` | config.py (`_f`) | breaking-news scan cadence, default on its config.py line |
+| `EXPIRY_WARN_MINUTES` | config.py (`_f`) | the "close before expiry" warning lead, default on its config.py line |
+| `MONITOR_ALARM_AFTER` | config.py (`_f`) | consecutive failed monitor cycles on one position before the owner is texted, default on its config.py line |
+| `ACCOUNT_VALUE`, `ACCOUNT_SIZE` | config.py | a value set with /setaccount (kept in state.json) wins. Otherwise these are checked in that order, ignoring `$` and `,`; with none, `account_value()` returns None |
+
 ## Paid API use
 
 | Variable | Read in | Default when unset |
