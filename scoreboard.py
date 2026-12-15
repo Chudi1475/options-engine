@@ -85,14 +85,16 @@ def setup_record(book: PositionBook, ticker: str, direction: str):
     count of those is returned so the card can say so out loud. Returns None
     when nothing has closed yet."""
     key = f"{ticker}:{direction}"
-    closed = [p for p in book.closed() if p.setup_key() == key]
+    # settled(), not closed(): closed() already drops the ungraded trades, so
+    # counting from it made "ungraded" always 0 (issue #56)
+    closed = [p for p in book.settled() if p.setup_key() == key]
     graded = [p for p in closed if p.final_pnl_pct is not None]
-    if not graded:
+    if not closed:
         return None
     wins = sum(1 for p in graded if p.final_pnl_pct > 0)
     return {"trades": len(graded), "wins": wins,
-            "win_rate": 100.0 * wins / len(graded),
-            "first_date": min(p.date for p in graded),
+            "win_rate": 100.0 * wins / len(graded) if graded else None,
+            "first_date": min(p.date for p in (graded or closed)),
             "ungraded": len(closed) - len(graded)}
 
 
@@ -139,7 +141,7 @@ def live_gate(book: PositionBook, ticker: str, direction: str):
 def all_setup_records(book: PositionBook) -> dict:
     """Every setup's running record, keyed by setup key, for the daily retally."""
     out = {}
-    for key in sorted({p.setup_key() for p in book.closed()}):
+    for key in sorted({p.setup_key() for p in book.settled()}):
         ticker, _, direction = key.partition(":")
         record = setup_record(book, ticker, direction)
         if record:

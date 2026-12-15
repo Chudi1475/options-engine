@@ -589,5 +589,11 @@ class PositionBook:
     def closed(self) -> list:
         return [p for p in self.positions if p.final_pnl_pct is not None]
 
+    def settled(self) -> list:
+        """Every position that closed, graded or not. closed() is the graded
+        subset everything statistical reads; this is for counting the ones
+        that closed without a price ever being seen (issue #56)."""
+        return [p for p in self.positions if p.state == "closed"]
+
     def for_date(self, day) -> list:
         return [p for p in self.positions if p.date == str(day)]
