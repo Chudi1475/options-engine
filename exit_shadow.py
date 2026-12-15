@@ -149,9 +149,11 @@ def weekly_lines(book, today: date) -> list:
                f"average banked per trade"]
         for k in ("now", "third", "one_now", "one_trail20", "one_trail30"):
             r = s[k]
+            # no winning trade under a rule means no average win, not +0%
+            avg_win = (f"{r['avg_win_pct']:+.0f}%"
+                       if r["avg_win_pct"] is not None else "n/a")
             out.append(f"  {r['label']}: {r['avg_pct']:+.0f}% "
-                       f"(wins {r['win_rate']:.0f}%, avg win "
-                       f"{(r['avg_win_pct'] or 0):+.0f}%)")
+                       f"(wins {r['win_rate']:.0f}%, avg win {avg_win})")
         one = max(("one_now", "one_trail20", "one_trail30"),
                   key=lambda k: s[k]["avg_pct"])
         multi = max(("now", "third"), key=lambda k: s[k]["avg_pct"])

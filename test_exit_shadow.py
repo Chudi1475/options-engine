@@ -151,6 +151,14 @@ class WeeklyBlock(unittest.TestCase):
                                                       date(2026, 11, 27)))
         self.assertIn("unavailable this week", text)
 
+    def test_no_winner_reads_n_a_not_zero(self):
+        # every rule loses on a straight stop path: there is no average win
+        self.book.positions[0].final_pnl_pct = -51.0
+        _write_samples("2026-11-23", "w1", PATHS["stop"])
+        text = "\n".join(exit_shadow.weekly_lines(self.book, date(2026, 11, 27)))
+        self.assertIn("avg win n/a)", text)
+        self.assertNotIn("avg win +0%", text)
+
     def test_weekly_report_carries_the_block(self):
         text = scoreboard.weekly_report(self.book, None, None,
                                         date(2026, 11, 27))
