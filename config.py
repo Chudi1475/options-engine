@@ -210,6 +210,18 @@ def news_alerts_enabled() -> bool:
         in ("1", "true", "yes", "on")
 
 
+def catalyst_watch_enabled() -> bool:
+    """False (the default): the hourly catalyst watch does not even collect.
+
+    Read the same way as the other on/off switches here (1, true, yes, on,
+    any case, surrounding spaces ignored). It used to accept only the exact
+    word "true", so CATALYST_WATCH_ENABLED=1 or a value with a trailing space
+    left it silently off. It also stays off unless news alerts are on; that
+    rule lives in scanner.maybe_catalyst_watch."""
+    return os.environ.get("CATALYST_WATCH_ENABLED", "").strip().lower() \
+        in ("1", "true", "yes", "on")
+
+
 def require_live_quote() -> bool:
     """True (the default) when an entry alert needs a real bid on the contract.
 
