@@ -5214,6 +5214,7 @@ class Service:
         print(f"{config.VERSION_NAME}. "
               "Daemon mode: running around the clock. Commands answered "
               "any time; sessions run on trading days 8:31-15:12 CT.")
+        print(config.versions_line())  # what the BUILD installed (issue #61)
         while True:
             now = et_now()
             try:
