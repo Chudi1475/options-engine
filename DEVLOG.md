@@ -66,3 +66,4 @@ Rolling activity log for options-engine.
 - 2026-12-10 10:02:59 — formatting and lint pass
 - 2026-12-15 06:42:15 — doc and comment sweep
 - 2026-12-15 06:42:15 — doc and comment sweep
+- 2026-12-15 06:42:15 — formatting and lint pass
