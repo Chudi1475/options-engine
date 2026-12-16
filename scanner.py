@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import sys
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -62,6 +63,8 @@ from data_feed import DataFeed
 from positions import Position, PositionBook
 from strategy import Setup, StrategyConfig, detect_setup
 
+# a Telegram chat id: an integer, negative for groups and channels
+CHAT_ID_RE = re.compile(r"-?\d{1,20}")
 ET = ZoneInfo("America/New_York")
 CT = ZoneInfo("America/Chicago")  # display timezone ONLY — logic stays ET
 # built-in ticker -> Yahoo symbol map, kept as the FALLBACK for open
@@ -2930,6 +2933,13 @@ class Service:
             return ("Nobody's waiting to be added. Have them message the bot "
                     "first, then I'll text you their ID, or use "
                     "/adduser <their chat id>.")
+        # a Telegram chat id is an integer (negative for groups). Anything else
+        # would sit in every broadcast, fail every send, and turn each alert
+        # into "(retry)" duplicates for everyone else via pending_sends.
+        if not CHAT_ID_RE.fullmatch(target):
+            return (f"{target!r} isn't a chat ID. A chat ID is a number, like "
+                    "123456789. Have them message the bot and I'll text you "
+                    "theirs, then /adduser <that number>.")
         extra = [str(x) for x in config.state_get("extra_chat_ids", [])]
         if target in extra or target in telegram.owner_ids():
             return f"{target} already has access."
