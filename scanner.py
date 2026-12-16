@@ -2776,6 +2776,13 @@ class Service:
         note = parts[1].strip() if len(parts) > 1 else ""
         status = {"/approve": "approved", "/reject": "rejected",
                   "/done": "done"}[cmd]
+        current = intake.find(rid)
+        if current is not None and current.get("status") == status:
+            # a double tap or a retried command: the asker already has this
+            # exact update, so a second copy would only read like a glitch
+            who = current.get("who")
+            told = f"{who} was told then." if who else "They were told then."
+            return f"#{rid} is already {status}. {told}"
         entry, ok = intake.set_status(rid, status, note)
         if not ok:
             return f"No request #{rid}. Use /requests to see open ones."
