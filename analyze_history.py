@@ -224,16 +224,22 @@ def build_report(df, trips, unmatched_sells, open_lots, csv_path: Path) -> str:
     losses = [t for t in trips if t.pnl < 0]
     flat = n - len(wins) - len(losses)
     win_rate = len(wins) / n * 100
-    avg_win = sum(t.ret_pct for t in wins) / len(wins)
-    avg_loss = sum(t.ret_pct for t in losses) / len(losses)
-    payoff = abs(avg_win / avg_loss)
-    exp_pct = (len(wins) / n) * avg_win + (len(losses) / n) * avg_loss
+    # An export with no losers (or no winners) has no average on that side.
+    avg_win = sum(t.ret_pct for t in wins) / len(wins) if wins else None
+    avg_loss = sum(t.ret_pct for t in losses) / len(losses) if losses else None
+    payoff = (abs(avg_win / avg_loss)
+              if avg_win is not None and avg_loss else None)
+    exp_pct = ((len(wins) / n) * (avg_win or 0.0)
+               + (len(losses) / n) * (avg_loss or 0.0))
+    win_txt = f"+{avg_win:.1f}%" if avg_win is not None else "none"
+    loss_txt = f"{avg_loss:.1f}%" if avg_loss is not None else "none"
+    payoff_txt = f"{payoff:.2f}" if payoff is not None else "n/a"
     total_pnl = sum(t.pnl for t in trips)
     avg_pnl = total_pnl / n
 
     add(f"- Win rate: **{win_rate:.1f}%** ({len(wins)}W / {len(losses)}L / {flat} flat)")
-    add(f"- Avg winner: **+{avg_win:.1f}%** | Avg loser: **{avg_loss:.1f}%** | "
-        f"Payoff ratio: **{payoff:.2f}**")
+    add(f"- Avg winner: **{win_txt}** | Avg loser: **{loss_txt}** | "
+        f"Payoff ratio: **{payoff_txt}**")
     add(f"- Expectancy: **{exp_pct:+.1f}% per trade** ({fmt_money(avg_pnl)} avg P&L)")
     add(f"- Total realized P&L: **{fmt_money(total_pnl)}** "
         "(matched round trips only, before fees — Webull export has no fee column)")
@@ -356,7 +362,7 @@ def build_report(df, trips, unmatched_sells, open_lots, csv_path: Path) -> str:
     )
     checks.append(
         f"- Stated **avg winner +152% / avg loser -58%** → data shows "
-        f"**{avg_win:+.1f}% / {avg_loss:.1f}%**."
+        f"**{win_txt} / {loss_txt}**."
     )
     in_window = sum(
         1 for t in trips
