@@ -125,11 +125,13 @@ def position_story(p):
                 "it settled without a grade instead of an invented result. "
                 "Your broker shows the real outcome." + est_note)
     if p.state != "closed":
-        cur = p.last_mark_pct if p.last_mark_pct is not None else 0.0
         # name this trade's own stop: it can differ from the live setting
         # the closing line quotes, and a trade already past that number must
         # not read like a stop the bot missed
-        return (f"STILL OPEN ({cur:+.0f}% so far)",
+        so_far = poslib.mark_text(p)
+        if p.last_mark_pct is not None:
+            so_far += " so far"
+        return (f"STILL OPEN ({so_far})",
                 "This one doesn't expire today. I'm still watching it and "
                 "will text the exits as they come. Its hard stop is "
                 f"{poslib.stop_level(p):g}%." + est_note)
