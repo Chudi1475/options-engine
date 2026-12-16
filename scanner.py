@@ -2477,12 +2477,8 @@ class Service:
                 lines.append(f"  {c}" + ("  (owner)" if c in owners else "  (added)"))
             return "\n".join(lines)
         if cmd == "/setaccount":
-            raw = args.replace(",", "").replace("$", "").strip()
-            try:
-                val = float(raw)
-                if val <= 0:
-                    raise ValueError
-            except ValueError:
+            val = config.parse_account(args)
+            if val is None or val <= 0:
                 return "Usage: /setaccount 25000  (your account size in dollars)"
             config.state_set("account_value", val)
             alloc = config.suggested_alloc_pct(config.RISK_PER_TRADE_PCT)
