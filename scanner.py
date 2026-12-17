@@ -3211,6 +3211,25 @@ class Service:
         self._gap_cache = (now.date(), gap)
         return gap
 
+    def _log_earnings_unchecked(self, ticker: str, now: datetime):
+        """Say so, once per ticker per day, when the earnings lookup failed.
+        A failed lookup answers like "no earnings scheduled", so without this
+        line nobody can tell the block was skipped. Logging only: the setup
+        is handled exactly as before (issue #108)."""
+        err = news.earnings_lookup_error(ticker)
+        if not err:
+            return
+        told = getattr(self, "_earnings_unchecked_told", None)
+        if told is None or told[0] != now.date():
+            told = (now.date(), set())
+            self._earnings_unchecked_told = told
+        if ticker in told[1]:
+            return
+        told[1].add(ticker)
+        print(f"{now:%H:%M:%S} {ticker}: earnings date could not be read "
+              f"({err}), so the earnings block was not checked for this "
+              "alert.")
+
     def scan_entries(self, now: datetime):
         # Verified regime rule: big gap-UP opens are historically toxic for
         # this call-heavy playbook (won 56.7% and lost money; skipping them
@@ -3346,6 +3365,7 @@ class Service:
             blocked, e_date = news.earnings_inside(setup.ticker, expiry_date)
         except Exception:
             blocked, e_date = False, None
+        self._log_earnings_unchecked(setup.ticker, now)
         gate_values = dict(gate_values or {})
         if blocked:
             print(f"{now:%H:%M:%S} {setup.ticker} {setup.direction}: earnings "
