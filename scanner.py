@@ -237,8 +237,12 @@ def keep_awake(on: bool):
 def log_alert(text: str, sent_errors):
     stamp = et_now().strftime("%Y-%m-%d %H:%M:%S %Z")
     status = "SENT" if not sent_errors else f"ERRORS: {sent_errors}"
-    with config.ALERTS_LOG.open("a", encoding="utf-8") as f:
-        f.write(f"--- {stamp} [{status}]\n{text}\n\n")
+    # Never raises: callers write the retry queue and the per recipient
+    # delivery records AFTER this line, and a full disk must not skip them.
+    res = storage_io.append_text(config.ALERTS_LOG,
+                                 f"--- {stamp} [{status}]\n{text}\n\n")
+    if not res.ok:
+        print(f"alerts.log line not saved ({res.status}: {res.error})")
 
 
 def record_alert(setup, now: datetime, stats):
