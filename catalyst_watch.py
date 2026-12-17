@@ -16,9 +16,14 @@ def ledger_path():
     directory=config.DATA_DIR/'catalyst_data'
     directory.mkdir(parents=True,exist_ok=True)
     return directory/'watches.jsonl'
+def _read_result():
+    return storage_io.read_jsonl(ledger_path())
 def read():
-    try:return [json.loads(s) for s in ledger_path().read_text().splitlines() if s.strip()]
-    except FileNotFoundError:return []
+    # Through storage_io like every other JSONL store: a line a writer cut off
+    # is dropped and reported as corrupt, instead of raising on every read and
+    # every later record() until someone edits the file by hand.
+    res=_read_result()
+    return [r for r in (res.value or []) if isinstance(r,dict)]
 
 def record(event,now=None):
     now=timestamp(now or datetime.now(timezone.utc));e=dict(event)
@@ -158,6 +163,7 @@ def summary_text():
     lines=[f"Catalyst watches: {data['watches']}. Entry alerts are disabled.",
            f"Last collection: {status.get('checked_at') or 'not collected'}. Source errors: {len(status.get('errors',[]))}."]
     for e in notice_events():lines.append(f"{e['symbol']}: {e['thesis'][:160]} | {e['event_start']}")
+    if _read_result().status in ('corrupt','unreadable'):lines.append("Part of the watch ledger could not be read, so this list may be incomplete.")
     if not data['watches']:lines.append("No evidence has been collected. This does not mean no events exist.")
     return '\n'.join(lines)
 
