@@ -2566,6 +2566,17 @@ class Service:
                     return cards.macro_line(r)  # stay silent on a failed fetch
         return None  # silently ignore unknown commands
 
+    def _allow_note(self, key: str, per: dict) -> str:
+        """One allow-list entry for /reload, marked when it structurally
+        cannot alert: scan_entries only walks the watchlist, and gate_stats
+        refuses a setup with no backtest stats."""
+        ticker = key.split(":", 1)[0]
+        if ticker not in self.cfg.watchlist:
+            return f"{key} ({ticker} isn't on the watchlist, cannot alert)"
+        if key not in per:
+            return f"{key} (no backtest stats yet, cannot alert)"
+        return key
+
     def cmd_reload(self):
         """Owner: re-read the backtest reports and live_params.json right
         now instead of waiting for the overnight date flip, and reply with
@@ -2578,9 +2589,8 @@ class Service:
         # alert (gate_stats refuses without real numbers) — say so here
         # instead of letting the owner wait weeks for a silent no-op
         per = (self.backtest_old or {}).get("per_setup", {})
-        allow = ", ".join(
-            k if k in per else f"{k} (no backtest stats yet, cannot alert)"
-            for k in sorted(self.ALLOWED_SETUPS))
+        allow = ", ".join(self._allow_note(k, per)
+                          for k in sorted(self.ALLOWED_SETUPS))
         return "\n".join([
             "Reloaded. Live settings now:",
             f"Backtest stats: {stats}",
