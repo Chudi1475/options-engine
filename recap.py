@@ -30,6 +30,7 @@ import yfinance as yf
 import config
 import live_params
 import positions as poslib
+import storage_io
 import strategy_spec
 import telegram
 from backtest import SLIPPAGE, bs_price, realized_vol
@@ -406,8 +407,10 @@ def main(require_date=None):
         return []
     errors = telegram.send(msg)
     print("Recap sent." if not errors else f"Errors: {errors}")
-    with config.ALERTS_LOG.open("a", encoding="utf-8") as f:
-        f.write(f"--- recap sent for {session}\n{msg}\n\n")
+    res = storage_io.append_text(config.ALERTS_LOG,
+                                 f"--- recap sent for {session}\n{msg}\n\n")
+    if not res.ok:
+        print(f"alerts.log line not saved ({res.status}: {res.error})")
     return errors
 
 
