@@ -249,8 +249,12 @@ def record_alert(setup, now: datetime, stats):
         "strike": setup.strike, "spot": setup.spot, "mom_pct": setup.mom_pct,
         "win_rate": stats.get("win_rate") if stats else None,
     }
-    with config.ALERTS_JSONL.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(rec) + "\n")
+    # Through storage_io like every other store on the entry path: a failed
+    # write here must not raise between book.add and the entry card.
+    res = storage_io.append_jsonl(config.ALERTS_JSONL, rec)
+    if not res.ok:
+        print(f"legacy alert log row not saved ({res.status}: {res.error}); "
+              "the entry card still goes out")
 
 
 class Service:
