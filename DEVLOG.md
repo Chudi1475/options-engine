@@ -84,3 +84,4 @@ Rolling activity log for options-engine.
 - 2026-12-20 00:54:12 — formatting and lint pass
 - 2026-12-20 00:54:12 — end-of-day checkpoint
 - 2026-12-20 00:54:12 — formatting and lint pass
+- 2026-12-20 00:54:12 — routine maintenance checkpoint
