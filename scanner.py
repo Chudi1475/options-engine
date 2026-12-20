@@ -5160,7 +5160,7 @@ class Service:
             # session loop AND the round-the-clock daemon loop. Off by default
             # now, and off means it does not even collect.
             return
-        if os.environ.get("CATALYST_WATCH_ENABLED", "false").lower() != "true":
+        if not config.catalyst_watch_enabled():
             return
         thread = getattr(self, "_catalyst_worker", None)
         if thread is not None and thread.is_alive():
