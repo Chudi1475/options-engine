@@ -84,6 +84,54 @@ class LivePriceWithAlpacaKeys(unittest.TestCase):
             self.assertEqual(_feed(None).latest_price("SPY"), 5.0)
 
 
+class AFallbackIsNeverSilent(unittest.TestCase):
+    """Issue #53: an Alpaca failure used to fall back to yfinance with no log,
+    so stops could run on delayed prices with no trace. It is logged now,
+    once per symbol and error type per window, since this runs every poll."""
+
+    MONDAY = data_feed.datetime(2026, 11, 9, 10, 0, tzinfo=data_feed.ET)
+
+    def setUp(self):
+        data_feed._FALLBACK_LOGGED.clear()
+
+    def _read(self, sym, clock, fake=None):
+        fake = fake or _FakeAlpaca(fail=True)
+        with patch.object(data_feed, "datetime") as dt, \
+             patch.object(data_feed, "yf_latest_price", return_value=9.0), \
+             patch.object(data_feed, "_clock", return_value=clock), \
+             patch("builtins.print") as out:
+            dt.now.return_value = self.MONDAY
+            price = _feed(fake).latest_price(sym)
+        return price, [" ".join(map(str, c.args)) for c in out.call_args_list]
+
+    def test_the_fallback_is_logged_with_symbol_and_error(self):
+        price, lines = self._read("TSLA", 1000.0)
+        self.assertEqual(price, 9.0)   # same price as before the change
+        self.assertEqual(len(lines), 1)
+        self.assertIn("TSLA", lines[0])
+        self.assertIn("alpaca down", lines[0])
+
+    def test_a_stuck_failure_does_not_flood_every_poll(self):
+        self._read("TSLA", 1000.0)
+        _, lines = self._read("TSLA", 1000.0 + 60)
+        self.assertEqual(lines, [])
+
+    def test_it_speaks_again_after_the_window(self):
+        self._read("TSLA", 1000.0)
+        _, lines = self._read("TSLA", 1000.0 + data_feed.FALLBACK_LOG_EVERY_S + 1)
+        self.assertEqual(len(lines), 1)
+
+    def test_each_symbol_is_reported_on_its_own(self):
+        self._read("TSLA", 1000.0)
+        _, lines = self._read("SPY", 1000.0 + 1)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("SPY", lines[0])
+
+    def test_a_healthy_read_logs_nothing(self):
+        price, lines = self._read("TSLA", 1000.0, fake=_FakeAlpaca(price=391.2))
+        self.assertEqual((price, lines), (391.2, []))
+
+
 class NoFunctionReadsAnUndefinedNow(unittest.TestCase):
     """The same mistake anywhere else in the feed fails here, keys or no keys."""
 
