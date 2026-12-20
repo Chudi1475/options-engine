@@ -253,6 +253,14 @@ def record_alert(setup, now: datetime, stats):
         f.write(json.dumps(rec) + "\n")
 
 
+def _closure_day(key):
+    """The date an extra-closure key names, or None if it names none."""
+    try:
+        return date.fromisoformat(str(key))
+    except ValueError:
+        return None
+
+
 class Service:
     def __init__(self, dry_run: bool = False):
         self.dry = dry_run
@@ -2808,10 +2816,16 @@ class Service:
             day = date.fromisoformat(raw)
         except ValueError:
             return f"'{raw}' is not a date. Use YYYY-MM-DD, like 2026-10-29."
+        # fromisoformat also takes 20261029 and 2026-W44-4 (Python 3.11+), so
+        # the key is always the canonical day, never the text that was typed.
+        # Otherwise /open 2026-10-29 cannot find a day closed as 20261029.
+        key = day.isoformat()
         if cmd == "/open":
-            if raw not in stored:
+            same_day = [k for k in stored if _closure_day(k) == day]
+            if not same_day:
                 return f"{day} was not on the extra-closure list."
-            stored.pop(raw)
+            for k in same_day:   # also clears an entry saved under the old
+                stored.pop(k)    # raw-text key
             config.state_set("extra_closures", stored)
             self.load_extra_closures()
             return (f"{day} is back to a normal session."
@@ -2821,15 +2835,18 @@ class Service:
         if day.weekday() >= 5:
             return f"{day} is a {day:%A}. The market is already shut."
         built_in = market_calendar.holiday_name(day)
-        if built_in and raw not in stored:
+        already = [k for k in stored if _closure_day(k) == day]
+        if built_in and not already:
             return f"{day} is already a known holiday ({built_in})."
-        stored[raw] = (parts[1].strip() if len(parts) > 1
+        for k in already:        # re-marking a day replaces its reason
+            stored.pop(k)
+        stored[key] = (parts[1].strip() if len(parts) > 1
                        else "unscheduled market closure")
         config.state_set("extra_closures", stored)
         self.load_extra_closures()
-        return (f"Marked {day:%a %b} {day.day} closed: {stored[raw]}.\n"
+        return (f"Marked {day:%a %b} {day.day} closed: {stored[key]}.\n"
                 "No setups, no sniper tickets and no recap that day. "
-                f"Undo with /open {raw}")
+                f"Undo with /open {key}")
 
     PROBE_PENDING_TEXT = ("Checking the API right now. One token, and nothing "
                           "about a trade waits on it. I will text the verdict "
