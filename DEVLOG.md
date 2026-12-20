@@ -89,3 +89,4 @@ Rolling activity log for options-engine.
 - 2026-12-20 00:54:12 — formatting and lint pass
 - 2026-12-20 00:54:12 — repo health check
 - 2026-12-20 00:54:12 — docstring tidy-up
+- 2026-12-20 00:54:12 — config and dependency sanity check
