@@ -84,7 +84,6 @@ RETENTION, STATED RATHER THAN ASSUMED
 
 import hashlib
 import hmac
-import json
 import os
 import threading
 import uuid

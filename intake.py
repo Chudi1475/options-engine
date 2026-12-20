@@ -31,7 +31,6 @@ Requests live in state.json under 'requests'; the allowlist under
 'request_allow'. Everything is ET-dated to match the rest of the bot.
 """
 
-import json
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
