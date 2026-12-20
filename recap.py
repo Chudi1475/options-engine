@@ -271,6 +271,30 @@ def market_story(spx_day):
             f"High of the day came at {hi_t} CT, low at {lo_t} CT.")
 
 
+def retally_lines(book) -> list:
+    """The daily retally's lines (empty when nothing has settled)."""
+    lines = []
+    import scoreboard
+    records = scoreboard.all_setup_records(book)
+    if records:
+        lines.append("")
+        lines.append("RUNNING RECORD, every closed trade we have tracked:")
+        for key, r in records.items():
+            ticker, _, direction = key.partition(":")
+            extra = (f", {r['ungraded']} more closed with no price"
+                     if r.get("ungraded") else "")
+            if not r["trades"]:
+                lines.append(f"  {ticker} {direction.upper()}: no graded result "
+                             f"yet, {r['ungraded']} closed with no price")
+                continue
+            lines.append(f"  {ticker} {direction.upper()}: hit {r['wins']} of "
+                         f"{r['trades']} since {r['first_date']} "
+                         f"({r['win_rate']:.0f} of 100){extra}")
+        lines.append("Tomorrow's card on any of these carries these same "
+                     "numbers, today included.")
+    return lines
+
+
 def main(require_date=None):
     dry = "--dry-run" in sys.argv
     # the EFFECTIVE settings (live_params-aware), so an alert on a ticker the
@@ -380,20 +404,7 @@ def main(require_date=None):
     # The daily retally. Owner instruction 2026-09-16: at the end of the day,
     # add up what we took and what hit, per setup, so the next alert on that
     # same ticker carries a denominator that already includes today.
-    import scoreboard
-    records = scoreboard.all_setup_records(book)
-    if records:
-        lines.append("")
-        lines.append("RUNNING RECORD, every closed trade we have tracked:")
-        for key, r in records.items():
-            ticker, _, direction = key.partition(":")
-            extra = (f", {r['ungraded']} more closed with no price"
-                     if r.get("ungraded") else "")
-            lines.append(f"  {ticker} {direction.upper()}: hit {r['wins']} of "
-                         f"{r['trades']} since {r['first_date']} "
-                         f"({r['win_rate']:.0f} of 100){extra}")
-        lines.append("Tomorrow's card on any of these carries these same "
-                     "numbers, today included.")
+    lines += retally_lines(book)
 
     lines.append("")
     lines.append(f"Tomorrow: same plan. Wait for the text, sell half at "

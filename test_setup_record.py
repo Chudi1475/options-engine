@@ -37,11 +37,19 @@ class FakePos:
 
 
 class FakeBook:
+    """Mirrors PositionBook: closed() is GRADED only (final_pnl_pct set),
+    settled() is every trade that closed, graded or not. The old fake let
+    closed() return ungraded rows, which the real book never does, and that
+    hid issue #56."""
+
     def __init__(self, rows):
         self._rows = list(rows)
 
     def closed(self):
-        return self._rows
+        return [r for r in self._rows if r.final_pnl_pct is not None]
+
+    def settled(self):
+        return list(self._rows)
 
 
 class TheRunningRecord(unittest.TestCase):
@@ -116,6 +124,63 @@ class TheLineOnTheCard(unittest.TestCase):
         self.assertIn("without a price", line)
 
 
+class AgainstTheRealBook(unittest.TestCase):
+    """Issue #56: the real PositionBook, not a fake, so the ungraded note can
+    actually appear on a card."""
+
+    @staticmethod
+    def _book(rows):
+        import types
+        import positions
+        book = positions.PositionBook.__new__(positions.PositionBook)
+        book.positions = [
+            types.SimpleNamespace(
+                final_pnl_pct=pnl, state="closed", date="2026-06-15",
+                setup_key=(lambda k=key: k))
+            for key, pnl in rows]
+        return book
+
+    def test_an_ungraded_trade_is_counted_out_loud(self):
+        book = self._book([("SPX:call", 30.0), ("SPX:call", None)])
+        record = scoreboard.setup_record(book, "SPX", "call")
+        self.assertEqual((record["wins"], record["trades"]), (1, 1))
+        self.assertEqual(record["ungraded"], 1)
+        self.assertIn("without a price",
+                      cards.record_line(record, "SPX", "call"))
+
+    def test_only_ungraded_trades_is_not_a_first_one(self):
+        book = self._book([("TSLA:put", None)])
+        record = scoreboard.setup_record(book, "TSLA", "put")
+        self.assertIsNotNone(record)
+        self.assertEqual((record["trades"], record["ungraded"]), (0, 1))
+        line = cards.record_line(record, "TSLA", "put")
+        self.assertNotIn("first one", line)
+        self.assertIn("without a price", line)
+
+    def test_the_daily_retally_lists_that_setup(self):
+        book = self._book([("TSLA:put", None)])
+        self.assertIn("TSLA:put", scoreboard.all_setup_records(book))
+
+    def test_the_recap_retally_names_them_too(self):
+        import recap
+        text = "\n".join(recap.retally_lines(
+            self._book([("SPX:call", 30.0), ("SPX:call", None),
+                        ("TSLA:put", None)])))
+        self.assertIn("SPX CALL: hit 1 of 1", text)
+        self.assertIn("1 more closed with no price", text)
+        self.assertIn("TSLA PUT: no graded result yet, 1 closed with no price",
+                      text)
+
+    def test_an_open_trade_is_not_settled(self):
+        import types
+        import positions
+        book = positions.PositionBook.__new__(positions.PositionBook)
+        book.positions = [types.SimpleNamespace(
+            final_pnl_pct=None, state="open", date="2026-06-15",
+            setup_key=lambda: "SPY:call")]
+        self.assertIsNone(scoreboard.setup_record(book, "SPY", "call"))
+
+
 class TheRecordNeverStopsTheAlert(unittest.TestCase):
     """A tally is cosmetic; the trade alert is not. This pins that order.
 
@@ -134,7 +199,11 @@ class TheRecordNeverStopsTheAlert(unittest.TestCase):
 
     def test_a_book_that_raises_costs_the_line_not_the_trade(self):
         class Angry:
+            # both reads raise: setup_record counts from settled() (#56)
             def closed(self):
+                raise RuntimeError("volume gone")
+
+            def settled(self):
                 raise RuntimeError("volume gone")
         self.assertIsNone(self._service(Angry())._setup_record("TSLA", "put"))
 

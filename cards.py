@@ -417,6 +417,10 @@ def record_line(record, ticker: str, direction: str) -> str:
     if not record:
         return (f"📒 OUR RECORD: no {name} has closed yet, so there is no rate "
                 "to quote. This is the first one I am tracking.")
+    if not record["trades"]:
+        return (f"📒 OUR RECORD: no {name} has a graded result yet, so there is "
+                f"no rate to quote. {record['ungraded']} closed without a price "
+                "ever being seen.")
     line = (f"📒 OUR RECORD: {name} has hit {record['wins']} of "
             f"{record['trades']} since {record['first_date']} "
             f"({record['win_rate']:.0f} of 100).")
