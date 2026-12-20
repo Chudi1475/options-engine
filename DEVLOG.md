@@ -91,3 +91,4 @@ Rolling activity log for options-engine.
 - 2026-12-20 00:54:12 — docstring tidy-up
 - 2026-12-20 00:54:12 — config and dependency sanity check
 - 2026-12-20 00:54:13 — log hygiene checkpoint
+- 2026-12-20 00:54:13 — watchlist and defaults review
