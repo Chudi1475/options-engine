@@ -79,3 +79,4 @@ Rolling activity log for options-engine.
 - 2026-12-15 06:42:16 — notes and TODO review
 - 2026-12-15 06:42:16 — watchlist and defaults review
 - 2026-12-15 06:42:16 — watchlist and defaults review
+- 2026-12-20 00:54:11 — doc and comment sweep
