@@ -124,8 +124,15 @@ def discover_events(symbols=None, now=None):
 
 
 def refresh_from_result(result):
-    rows=[record(e) for e in result.get('events',[])]
-    status={'checked_at':result.get('checked_at'),'events_received':len(rows),'errors':result.get('errors',[]),'entries_enabled':False}
+    # One event at a time: an event record() refuses (an RSS item with no
+    # title has no thesis) is reported in the status and the rest still land.
+    # Lock and write failures (OSError) still raise; the ledger is the problem.
+    rows=[];errors=list(result.get('errors',[]))
+    for e in result.get('events',[]):
+        try:rows.append(record(e))
+        except ValueError as exc:
+            errors.append({'symbol':e.get('symbol'),'source':'record','source_url':e.get('source_url'),'error':str(exc)})
+    status={'checked_at':result.get('checked_at'),'events_received':len(rows),'errors':errors,'entries_enabled':False}
     outcome=storage_io.write_json(ledger_path().parent/'refresh_status.json',status)
     if not outcome.ok:raise OSError('catalyst refresh status not saved')
     return status
