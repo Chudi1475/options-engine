@@ -7,6 +7,7 @@ survive restarts without touching this file.
 """
 
 import json
+import math
 import os
 import threading
 from pathlib import Path
@@ -728,22 +729,32 @@ def state_release_owned(group: str, key: str, op_id: str) -> bool:
     return bool(_reserve_txn(group, _fn))
 
 
+def parse_account(raw):
+    """A dollar amount as a finite float, or None. Commas and a $ are fine.
+    float() also accepts "nan", "inf" and overflows like "1e400"; none of those
+    is an account size, and any of them makes the sizing math raise."""
+    try:
+        val = float(str(raw).replace(",", "").replace("$", "").strip())
+    except (TypeError, ValueError):
+        return None
+    return val if math.isfinite(val) else None
+
+
 def account_value():
     """Account dollar size: /setaccount (state.json) beats the env var. A stored
-    value is honored even if it's 0 (use presence, not truthiness)."""
+    value is honored even if it's 0 (use presence, not truthiness). A value
+    that is not a finite number counts as not set."""
     v = state_get("account_value")
     if v is not None:
-        try:
-            return float(v)
-        except (TypeError, ValueError):
-            pass
+        val = parse_account(v)
+        if val is not None:
+            return val
     for name in ("ACCOUNT_VALUE", "ACCOUNT_SIZE"):
-        raw = os.environ.get(name, "").replace(",", "").replace("$", "").strip()
+        raw = os.environ.get(name, "").strip()
         if raw:
-            try:
-                return float(raw)
-            except ValueError:
-                pass
+            val = parse_account(raw)
+            if val is not None:
+                return val
     return None
 
 
