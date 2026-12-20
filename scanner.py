@@ -1826,6 +1826,20 @@ class Service:
         except Exception:
             return ""
 
+    @staticmethod
+    def report_drift_lines() -> list:
+        """strategy_spec's drift check, for the owner's eyes: where a report's
+        declared rules disagree with what runs live, every stat quoted from it
+        describes a bracket the bot no longer trades. The check existed but
+        only its command line ever ran it. Never raises."""
+        try:
+            warns = strategy_spec.get().drift_warnings()
+        except Exception as e:                                  # noqa: BLE001
+            return [f"Report drift: cannot be checked ({e})"]
+        if not warns:
+            return ["Report drift: none, the reports match the live rules"]
+        return [f"⚠️ Report drift: {w}" for w in warns]
+
     def health_text(self) -> str:
         """/health: on-demand snapshot for the owner."""
         now = et_now()
@@ -1856,6 +1870,7 @@ class Service:
             config.api_usage_line(),
         ]
         lines += self.live_gate_lines()
+        lines += self.report_drift_lines()
         # the durable event picture. unknown deliveries and orphans are the two
         # things nothing else in this text would ever show, and an unknown
         # delivery in particular is a card that may or may not have arrived, so
@@ -5035,6 +5050,9 @@ class Service:
         if self.backtest_old is None:
             print("WARNING: reports/backtest_results.json missing: the bot "
                   "will not send entry alerts without real backtest stats.")
+        for line in self.report_drift_lines():
+            if line.startswith("⚠️"):
+                print(line)
         if is_session_day(now.date()):
             self.morning_report(now)
         keep_awake(True)
