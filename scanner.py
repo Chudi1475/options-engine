@@ -2987,11 +2987,11 @@ class Service:
         if open_pos:
             lines.append("Open positions:")
             for p in open_pos:
-                pct = p.last_mark_pct if p.last_mark_pct is not None else 0.0
                 # each trade's own stop: an open row can carry a stop from
                 # before the live setting moved, and /status is also what the
                 # chat brain reads as the bot's state
-                lines.append(f"  {cards.contract_str(p)}: {pct:+.1f}% "
+                lines.append(f"  {cards.contract_str(p)}: "
+                             f"{poslib.mark_text(p, 1)} "
                              f"({p.state}, in since {ct_hm(p.time_et)} CT, "
                              f"stop {poslib.stop_level(p):g}%)")
         else:
@@ -3648,7 +3648,7 @@ class Service:
             now.astimezone(ZoneInfo("UTC")).isoformat())
         if watch and self.heartbeat % 40 == 0:  # ~every 10 minutes
             states = ", ".join(
-                f"{p.ticker} {(p.last_mark_pct if p.last_mark_pct is not None else 0):+.1f}%"
+                f"{p.ticker} {poslib.mark_text(p, 1)}"
                 for p in watch)
             print(f"{now:%H:%M:%S} watching: {states}")
 

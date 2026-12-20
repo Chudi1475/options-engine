@@ -28,7 +28,7 @@ from pathlib import Path
 
 import config
 import strategy_spec
-from positions import PositionBook, stamped_stop, valid_bracket
+from positions import PositionBook, mark_text, stamped_stop, valid_bracket
 
 REPORTS_DIR = Path(__file__).parent / "reports"
 
@@ -283,7 +283,7 @@ def weekly_report(book: PositionBook, backtest_old, backtest_new,
         add("")
         add("Still open: " + ", ".join(
             f"{p.ticker} {p.strike:g} {p.direction}"
-            f" ({(p.last_mark_pct if p.last_mark_pct is not None else 0):+.0f}%)"
+            f" ({mark_text(p)})"
             for p in still_open))
     add("")
 

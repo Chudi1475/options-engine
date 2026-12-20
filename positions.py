@@ -170,6 +170,16 @@ def stamped_stop(pos):
     return None
 
 
+def mark_text(pos, digits: int = 0) -> str:
+    """The position's latest P&L% as card text, e.g. "+12%", or "no price
+    yet" before the bot has priced it once. last_mark_pct is None until the
+    first mark, and showing that as +0% claims a flat result nobody saw."""
+    pct = pos.last_mark_pct
+    if pct is None:
+        return "no price yet"
+    return f"{pct:+.{digits}f}%"
+
+
 def stop_level(pos) -> float:
     """The hard stop this position is judged under: its stamp. With no usable
     stamp it falls back to the live config rather than to no stop at all."""
