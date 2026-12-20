@@ -3123,6 +3123,16 @@ class Service:
         if res.usable and isinstance(res.value, dict):
             commit = (res.value.get("source") or {}).get("commit") or ""
             deployment = (res.value.get("deployed") or {}).get("deployment_id") or ""
+        if not commit:
+            # once per process (the context is cached): every row recorded
+            # from here on carries an empty source_commit, and nothing else
+            # says so. On Railway the usual cause is that the manifest is
+            # gitignored and never generated in the deploy (issue #41).
+            why = ("no source commit inside it" if res.usable
+                   else f"{res.status}{': ' + res.error[:80] if res.error else ''}")
+            print(f"recorder: release_manifest.json gave no source commit "
+                  f"({why}); recorded rows will carry an empty source_commit. "
+                  "Run python release_manifest.py in the deploy to fix it.")
         ctx = {
             "policy_hash": phash,
             # this bot has no declared strategy version string, so the version
