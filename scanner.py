@@ -2484,7 +2484,10 @@ class Service:
                     raise ValueError
             except ValueError:
                 return "Usage: /setaccount 25000  (your account size in dollars)"
-            config.state_set("account_value", val)
+            if not config.state_set("account_value", val):
+                return ("Couldn't save that: the state file is busy or "
+                        "unreadable right now. The account size is unchanged, "
+                        "try /setaccount again in a minute.")
             alloc = config.suggested_alloc_pct(config.RISK_PER_TRADE_PCT)
             return (f"Account set: ${val:,.0f}.\n"
                     f"Full-size suggestion ≈ ${val * alloc / 100:,.0f} per trade "
@@ -2497,8 +2500,12 @@ class Service:
             if mode not in ("green", "yellow", "red"):
                 return "Usage: /risk green|yellow|red [reason]"
             reason = parts[1] if len(parts) > 1 else "manual override"
-            config.state_set("risk_override", {
-                "date": str(et_now().date()), "mode": mode, "reason": reason})
+            if not config.state_set("risk_override", {
+                    "date": str(et_now().date()), "mode": mode,
+                    "reason": reason}):
+                return ("Couldn't save that: the state file is busy or "
+                        "unreadable right now. Risk mode is NOT changed, "
+                        f"try /risk {mode} again in a minute.")
             effect = {"green": "standard rules",
                       "yellow": "warning banner on every card",
                       "red": "sizes HALVED + high-risk warning"}[mode]
