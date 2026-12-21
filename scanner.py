@@ -2934,7 +2934,10 @@ class Service:
         if target in extra or target in telegram.owner_ids():
             return f"{target} already has access."
         extra.append(target)
-        config.state_set("extra_chat_ids", extra)
+        if not config.state_set("extra_chat_ids", extra):
+            return (f"Couldn't save that: the state file is busy or unreadable "
+                    f"right now. {target} was NOT added and was not texted. "
+                    f"Try /adduser {target} again in a minute.")
         name = pending.pop(target, "your partner")
         config.state_set("pending_chats", pending)
         telegram.send_to(target,
@@ -2955,7 +2958,10 @@ class Service:
         if target not in extra:
             return f"{target} isn't on the added list."
         extra.remove(target)
-        config.state_set("extra_chat_ids", extra)
+        if not config.state_set("extra_chat_ids", extra):
+            return (f"Couldn't save that: the state file is busy or unreadable "
+                    f"right now. {target} STILL has access and still gets "
+                    f"alerts. Try /removeuser {target} again in a minute.")
         return f"Removed {target}. They won't get alerts anymore."
 
     def status_text(self) -> str:
