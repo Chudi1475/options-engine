@@ -117,7 +117,10 @@ def reqfrom_command(args: str) -> str:
         if target not in allow:
             return f"{target} wasn't on the request list."
         allow.pop(target, None)
-        config.state_set(ALLOW_KEY, allow)
+        if not config.state_set(ALLOW_KEY, allow):
+            return (f"Couldn't save that: the state file is busy or unreadable "
+                    f"right now. {target} can STILL file requests, try "
+                    f"/reqfrom remove {target} again in a minute.")
         return f"Removed {target} from request access."
     rest = parts[1:] if verb in ("add", "allow") else parts
     if not rest or not rest[0].lstrip("-").isdigit():
@@ -136,8 +139,9 @@ def reqfrom_command(args: str) -> str:
         if tid in extra or telegram.is_owner(tid):
             return False
         extra.append(tid)
-        config.state_set("extra_chat_ids", extra)
-        return True
+        # True only when they really were added: the caller tells the owner
+        # "they'll get alerts now" on the strength of it
+        return config.state_set("extra_chat_ids", extra)
 
     if target in allow and not name:
         repaired = _ensure_listening(target)
@@ -146,7 +150,10 @@ def reqfrom_command(args: str) -> str:
             msg += " Re-added them as a user so I can reach them."
         return msg
     allow[target] = name
-    config.state_set(ALLOW_KEY, allow)
+    if not config.state_set(ALLOW_KEY, allow):
+        return (f"Couldn't save that: the state file is busy or unreadable "
+                f"right now. {target} can NOT file requests yet, try /reqfrom "
+                f"add {target} again in a minute.")
     added_user = _ensure_listening(target)
     msg = f"✅ {target}" + (f" ({name})" if name else "") + " can now file requests."
     if added_user:
