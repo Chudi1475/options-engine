@@ -2777,6 +2777,9 @@ class Service:
         status = {"/approve": "approved", "/reject": "rejected",
                   "/done": "done"}[cmd]
         entry, ok = intake.set_status(rid, status, note)
+        if ok is None:
+            return (f"Couldn't save that: the state file is busy or unreadable "
+                    f"right now. #{rid} is unchanged, try again in a minute.")
         if not ok:
             return f"No request #{rid}. Use /requests to see open ones."
         notified = intake.notify_asker(entry, status, note)
