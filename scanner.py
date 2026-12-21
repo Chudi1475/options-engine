@@ -2812,7 +2812,10 @@ class Service:
             if raw not in stored:
                 return f"{day} was not on the extra-closure list."
             stored.pop(raw)
-            config.state_set("extra_closures", stored)
+            if not config.state_set("extra_closures", stored):
+                return (f"Couldn't save that: the state file is busy or "
+                        f"unreadable right now. {day} is still marked closed, "
+                        f"try /open {raw} again in a minute.")
             self.load_extra_closures()
             return (f"{day} is back to a normal session."
                     if market_calendar.is_trading_day(day)
@@ -2825,7 +2828,10 @@ class Service:
             return f"{day} is already a known holiday ({built_in})."
         stored[raw] = (parts[1].strip() if len(parts) > 1
                        else "unscheduled market closure")
-        config.state_set("extra_closures", stored)
+        if not config.state_set("extra_closures", stored):
+            return (f"Couldn't save that: the state file is busy or unreadable "
+                    f"right now. {day} is NOT marked closed yet, try /closed "
+                    f"{raw} again in a minute.")
         self.load_extra_closures()
         return (f"Marked {day:%a %b} {day.day} closed: {stored[raw]}.\n"
                 "No setups, no sniper tickets and no recap that day. "
