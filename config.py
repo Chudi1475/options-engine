@@ -583,24 +583,27 @@ def state_set(key, value) -> None:
         save_state(s)
 
 
-def state_update(key, fn, default=None) -> None:
+def state_update(key, fn, default=None) -> bool:
     """Atomic read-modify-write of one state key: fn(current) -> new value, with
     the whole get->modify->set under one lock. Use this (not state_get then
     state_set) whenever two threads mutate the same key — e.g. the main loop and
     the news-watcher both touching pending_sends — so neither loses the other's
-    update. Both locks, for the reason state_set names."""
+    update. Both locks, for the reason state_set names.
+
+    Returns True only when fn ran and the write landed, so a caller that reads
+    a result out of fn can tell a skipped update from a real one."""
     with _STATE_LOCK, storage_io.file_lock(STATE_FILE) as lk:
         if not lk.held:
             print(f"state_update({key!r}): state.json is held by another "
                   f"writer ({lk.why}); write skipped rather than raced")
-            return
+            return False
         try:
             s = load_state(strict=True)
         except _StateUnavailable as e:  # don't overwrite real state we can't read
             print(f"state_update({key!r}): state.json unreadable, write skipped: {e}")
-            return
+            return False
         s[key] = fn(s.get(key, default))
-        save_state(s)
+        return save_state(s)
 
 
 # ---------------------------------------------------------------------------
