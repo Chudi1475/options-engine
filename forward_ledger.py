@@ -424,7 +424,9 @@ def record_candidate(symbol: str, direction: str, price: float, atr: float,
         eid = candidate_id or candidate_id_for_ticket(
             symbol, direction, ticket, price, now)
         entry = float(ticket.get("entry", price))
-        stop = float(ticket.get("stop", 0))
+        if ticket.get("stop") is None:
+            return None   # no stop, no risk unit: nothing honest to grade
+        stop = float(ticket["stop"])
         risk = abs(entry - stop)
         if risk <= 0:
             return None
