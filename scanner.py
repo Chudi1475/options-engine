@@ -2622,7 +2622,7 @@ class Service:
                     exp = expiry_for(t, now)
                 except Exception:
                     exp = None
-                lines.append(cards.option_line(t, mn, exp))
+                lines.append(cards.option_line(t, mn, exp, today=now.date()))
             except Exception as e:
                 lines.append(f"{t}: couldn't read right now ({e})")
         lines.append("")
