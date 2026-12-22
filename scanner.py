@@ -253,6 +253,34 @@ def record_alert(setup, now: datetime, stats):
         f.write(json.dumps(rec) + "\n")
 
 
+PENDING_CAP = 50
+
+
+def _pending_taken(item, taken) -> bool:
+    """True when a queued item is one a flush already read. Matched by id;
+    an id-less legacy entry is matched by its whole value."""
+    iid = item.get("id") if isinstance(item, dict) else None
+    for t in taken:
+        tid = t.get("id") if isinstance(t, dict) else None
+        if iid is not None and tid == iid:
+            return True
+        if iid is None and tid is None and t == item:
+            return True
+    return False
+
+
+def _cap_pending(queue: list) -> list:
+    """Trim the retry queue to its newest PENDING_CAP items, out loud."""
+    if len(queue) > PENDING_CAP:
+        dropped = queue[:len(queue) - PENDING_CAP]
+        print(f"pending_sends full: dropping {len(dropped)} oldest unsent "
+              "alert(s): " + "; ".join(
+                  str((d.get("text") if isinstance(d, dict) else d) or "")[:40]
+                  for d in dropped))
+        queue = queue[-PENDING_CAP:]
+    return queue
+
+
 class Service:
     def __init__(self, dry_run: bool = False):
         self.dry = dry_run
@@ -343,9 +371,10 @@ class Service:
             # Atomic append: the news thread and main loop both enqueue here, so
             # a plain get-then-set would let one thread's queued alert clobber
             # the other's during an outage.
+            item = {"id": os.urandom(6).hex(), "text": text, "tries": 0}
             config.state_update(
                 "pending_sends",
-                lambda cur: ((cur or []) + [{"text": text, "tries": 0}])[-50:],
+                lambda cur: _cap_pending((cur or []) + [item]),
                 default=[])
             print(f"send failed, queued for retry: {errors}")
         return errors
@@ -745,7 +774,10 @@ class Service:
         pending = config.state_get("pending_sends", [])
         if not pending:
             return
-        n = len(pending)
+        # what this flush owns, by identity: the queue is appended to by the
+        # news thread meanwhile and trimmed from the FRONT at the cap, so a
+        # position (the old cur[n:]) stops meaning "added since" once it is full
+        taken = [dict(x) if isinstance(x, dict) else x for x in pending]
         keep = []  # originals still failing and under the retry cap
         for i, item in enumerate(pending):
             if telegram.standby()[0]:
@@ -758,7 +790,7 @@ class Service:
                 keep.extend(pending[i:])
                 break
             if isinstance(item, str):  # migrate legacy string-only entries
-                item = {"text": item, "tries": 0}
+                item = {"id": os.urandom(6).hex(), "text": item, "tries": 0}
             if telegram.send("(retry) " + item["text"]):
                 item["tries"] = item.get("tries", 0) + 1
                 if item["tries"] < self.MAX_SEND_RETRIES:
@@ -770,9 +802,8 @@ class Service:
         # Anything the news thread enqueued meanwhile is at cur[n:] and is kept,
         # so a concurrent enqueue is never overwritten/lost.
         def _merge(cur):
-            cur = cur or []
-            extra = cur[n:] if len(cur) >= n else []
-            return (keep + extra)[-50:]
+            extra = [x for x in (cur or []) if not _pending_taken(x, taken)]
+            return _cap_pending(keep + extra)
         config.state_update("pending_sends", _merge, default=[])
 
     def flush_pending_bg(self):
