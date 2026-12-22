@@ -105,7 +105,7 @@ def entry_window_ct(cfg) -> str:
     return f"{a}-{b} CT"
 
 
-def option_line(ticker: str, mn: dict, expiry=None) -> str:
+def option_line(ticker: str, mn: dict, expiry=None, today=None) -> str:
     """One compact, scannable line for a ticker's live read, in the order:
     STOCK -> action+type (BUY CALL / BUY PUT) -> strike -> expiry -> win rate.
     `mn` is a market_tools.market_now() result; expiry is a date or None."""
@@ -129,7 +129,12 @@ def option_line(ticker: str, mn: dict, expiry=None) -> str:
     wr = setup.get("win_rate")
     wtxt = f"wins {wr:g} of 100" if wr is not None else "win rate n/a"
     flag = "✅ alert-worthy" if setup.get("would_alert") else "⚪ below the bar"
-    exp = f"  exp {expiry_str(expiry, date.today())}" if expiry else ""
+    if today is None:
+        # ET, never the container date: the cloud box runs on UTC, where the
+        # naive date is already tomorrow from about 8pm ET
+        from zoneinfo import ZoneInfo
+        today = datetime.now(ZoneInfo("America/New_York")).date()
+    exp = f"  exp {expiry_str(expiry, today)}" if expiry else ""
     return f"{disp}  {arrow} BUY {typ}  {setup['strike']:g}{exp}  · {wtxt} {flag}"
 
 
