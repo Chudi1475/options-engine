@@ -427,8 +427,10 @@ class Service:
                         result = telegram.send_to_detailed(cid, body, start_part=start_parts.get(delivery.recipient_index,0))
                     results.append(dict(result, recipient_index=delivery.recipient_index))
             else:
-                results = telegram.send_detailed(body, only_indices=wanted,
-                                                 start_parts=start_parts)
+                results = telegram.send_detailed(
+                    body, only_indices=wanted, start_parts=start_parts,
+                    refs={d.recipient_index: d.recipient_ref
+                          for d in intent.deliveries()})
         except RuntimeError as e:      # e.g. no chat IDs configured
             print(f"journaled send failed ({e})")
             results = []

@@ -409,7 +409,7 @@ def send_to_detailed(chat_id, text: str, ops: bool = False, start_part: int = 0)
 
 
 def send_detailed(text: str, only_indices=None, ops: bool = False,
-                  start_parts=None) -> list:
+                  start_parts=None, refs=None) -> list:
     """Broadcast and report one record PER RECIPIENT.
 
     only_indices lets a journal driven retry hit just the recipients that are
@@ -426,18 +426,44 @@ def send_detailed(text: str, only_indices=None, ops: bool = False,
 
     The recipient is identified by its index and an opaque ref. The raw chat id
     is never returned, so it cannot end up in a journal line or a report by
-    accident."""
+    accident.
+
+    refs is {recipient_index: recipient_ref} from the journal. With it, a
+    retry finds each recipient by WHO they are rather than where they sit in
+    chat_ids() today: /adduser and /removeuser shift those positions, so an
+    index alone could resend to someone who already has the card and skip the
+    person who does not. A ref that matches nobody now is reported as failed,
+    never redirected."""
     ids = chat_ids()
     if not ids:
         raise RuntimeError("TELEGRAM_CHAT_IDS not set, run scanner.py --setup")
-    wanted = list(range(len(ids))) if only_indices is None \
-        else [i for i in only_indices if 0 <= i < len(ids)]
+    refs = {int(k): v for k, v in (refs or {}).items() if v}
+    if only_indices is None:
+        wanted = list(range(len(ids)))
+    elif refs:
+        wanted = [i for i in only_indices]
+    else:
+        wanted = [i for i in only_indices if 0 <= i < len(ids)]
+    by_ref = {_ref(c): c for c in ids} if refs else {}
     out = []
     for i in wanted:
-        rec = send_to_detailed(ids[i], text, ops=ops,
+        if i in refs:
+            cid = by_ref.get(refs[i])
+            if cid is None:
+                out.append({"status": _FAILED, "parts_total": 0,
+                            "parts_confirmed": 0, "message_id": None,
+                            "error_class": "recipient_gone",
+                            "error": "recipient no longer on the list",
+                            "recipient_index": i, "recipient_ref": refs[i]})
+                continue
+        elif 0 <= i < len(ids):
+            cid = ids[i]
+        else:
+            continue
+        rec = send_to_detailed(cid, text, ops=ops,
                                start_part=int((start_parts or {}).get(i) or 0))
         rec["recipient_index"] = i
-        rec["recipient_ref"] = _ref(ids[i])
+        rec["recipient_ref"] = _ref(cid)
         out.append(rec)
     return out
 
