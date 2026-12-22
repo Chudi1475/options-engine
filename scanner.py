@@ -819,7 +819,12 @@ class Service:
         Stores only the current key, so old days/weeks self-prune."""
         rec = config.state_get(f"{job}_tries", {})
         n = (rec.get(key, 0) if isinstance(rec, dict) else 0) + 1
-        config.state_set(f"{job}_tries", {key: n})
+        if not config.state_set(f"{job}_tries", {key: n}):
+            # an attempt that is not on disk is not counted, and a send it
+            # guards would be uncapped. None tells the caller to skip the pass.
+            print(f"{job}: attempt {n} for {key} could not be recorded; "
+                  "skipping this pass rather than sending uncounted")
+            return None
         return n
 
     @staticmethod
@@ -2137,6 +2142,13 @@ class Service:
         # restart. Past the cap, adopt the mark without sending again.
         if not self.dry:
             n = self._job_attempt("morning", str(today))
+            if n is None:
+                # let the next pass try again: both in-process marks were
+                # set above on the assumption that this pass would send
+                self.morning_sent_for = None
+                if premarket:
+                    self.premarket_sent_for = None
+                return
             if n > self.MAX_JOB_ATTEMPTS:
                 config.state_set("morning_sent", str(today))
                 print(f"morning card already attempted {n - 1} times today "
@@ -4582,6 +4594,8 @@ class Service:
         # recorded BEFORE the send: a crash between recap.main's broadcast and
         # the recap_sent write used to re-text the whole recap on every restart
         n = self._job_attempt("recap", today)
+        if n is None:
+            return
         if n > self.MAX_JOB_ATTEMPTS:
             config.state_set("recap_sent", today)
             print(f"{now:%H:%M:%S} recap already attempted {n - 1} times today "
@@ -4624,6 +4638,8 @@ class Service:
         # recorded BEFORE the send — see MAX_JOB_ATTEMPTS. Owner-only, so the
         # blast radius is small, but the retry-forever loop was unbounded.
         n = self._job_attempt("request_digest", today)
+        if n is None:
+            return
         if n > self.MAX_JOB_ATTEMPTS:
             config.state_set("request_digest_sent", today)
             print(f"{now:%H:%M:%S} request digest already attempted {n - 1} "
@@ -4692,6 +4708,8 @@ class Service:
         # used to re-run the review (a fresh API call) and re-text the digest
         # on every restart.
         n = self._job_attempt("learn", key)
+        if n is None:
+            return
         if n > self.MAX_JOB_ATTEMPTS:
             config.state_set("learn_sent", key)
             print(f"{now:%H:%M:%S} learn: {key} already attempted {n - 1} "
@@ -4845,6 +4863,8 @@ class Service:
         # is the source of truth for n so the record and the counter can never
         # disagree about how much budget is left.
         n = self._job_attempt("forward_grade", key)
+        if n is None:
+            return      # not counted, so not run; the next tick retries
         job.update({
             "attempt": n,
             "attempt_id": f"forward_grade:{key}#{n}",
@@ -4956,6 +4976,8 @@ class Service:
         if config.state_get("holiday_notice_sent") == key:
             return
         n = self._job_attempt("holiday_notice", key)
+        if n is None:
+            return
         if n > self.MAX_JOB_ATTEMPTS:
             config.state_set("holiday_notice_sent", key)
             print(f"{now:%H:%M:%S} holiday notice already attempted {n - 1} "
@@ -4990,6 +5012,8 @@ class Service:
         n = 0
         if not self.dry:  # recorded BEFORE the send — see MAX_JOB_ATTEMPTS.
             n = self._job_attempt("weekly", key)
+            if n is None:
+                return
             if n > self.MAX_JOB_ATTEMPTS:
                 config.state_set("weekly_sent", key)
                 print(f"weekly report already attempted {n - 1} times this "
