@@ -562,7 +562,9 @@ def state_get(key, default=None):
     return load_state().get(key, default)
 
 
-def state_set(key, value) -> None:
+def state_set(key, value) -> bool:
+    """Set one state key. Returns True only when the write landed, so a
+    command that confirms a change to a person can check it first."""
     # load -> mutate -> save is ONE critical section, and it now needs two
     # locks to be one. _STATE_LOCK is a threading.RLock: it serialises the
     # main loop against the news-watcher thread and says nothing whatever
@@ -573,14 +575,14 @@ def state_set(key, value) -> None:
         if not lk.held:
             print(f"state_set({key!r}): state.json is held by another writer "
                   f"({lk.why}); write skipped rather than raced")
-            return
+            return False
         try:
             s = load_state(strict=True)
         except _StateUnavailable as e:  # don't overwrite real state we can't read
             print(f"state_set({key!r}): state.json unreadable, write skipped: {e}")
-            return
+            return False
         s[key] = value
-        save_state(s)
+        return save_state(s)
 
 
 def state_update(key, fn, default=None) -> None:
