@@ -362,7 +362,20 @@ def parse_report(text: str, on_day=None) -> dict:
     b = _BUY_WORDS.search(body)
     s = _SELL_WORDS.search(body)
     if b and s:
-        out["action"] = BUY if b.start() < s.start() else SELL
+        # both kinds of word: the verb that governs the quantity@price is the
+        # one right before it. "still have 1 open, sold 2 @ 1.80" is a sale;
+        # reading the FIRST verb made it a buy. With no verb before the match,
+        # keep the old first-word rule.
+        before = m.start() if m else None
+        near = None
+        if before is not None:
+            verbs = [(v.start(), BUY) for v in _BUY_WORDS.finditer(body)
+                     if v.start() < before]
+            verbs += [(v.start(), SELL) for v in _SELL_WORDS.finditer(body)
+                      if v.start() < before]
+            if verbs:
+                near = max(verbs)[1]
+        out["action"] = near or (BUY if b.start() < s.start() else SELL)
     elif b:
         out["action"] = BUY
     elif s:
