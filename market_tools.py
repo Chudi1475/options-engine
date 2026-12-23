@@ -410,7 +410,10 @@ def resolve(symbol):
     if key in INDEX_SYMBOLS:
         disp, yfs, dec = INDEX_SYMBOLS[key]
         return (disp, yfs, dec, "stock")
-    base = CRYPTO.get(key) or (CRYPTO.get(key[:-3]) if key.endswith("usd") else None)
+    # "BTC-USD" is Yahoo's own spelling. Ignoring the dash HERE only (not in
+    # key) keeps class shares like BRK-B on the stock path below.
+    ck = key.replace("-", "")
+    base = CRYPTO.get(ck) or (CRYPTO.get(ck[:-3]) if ck.endswith("usd") else None)
     if base:
         return (f"{base}/USD", f"{base}-USD", 2, "crypto")
     tkr = STOCK_ALIASES.get(key, raw.upper().lstrip("$").strip())
