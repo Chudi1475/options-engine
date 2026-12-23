@@ -42,10 +42,23 @@ def osi_symbol(ticker: str, expiry: str, right: str, strike: float) -> str:
     return f"{root}{ymd}{right}{int(round(strike * 1000)):08d}"
 
 
+def session_window_utc(day: str):
+    """(start, end) as UTC ISO strings for one ET session: 9:30 ET to the
+    day's real close plus 5 minutes. Built in ET so it follows DST; a fixed
+    13:30Z-20:05Z window is 8:30-3:05 ET in winter and drops the last hour."""
+    import market_calendar
+    from datetime import date, time, timezone
+    d = date.fromisoformat(day)
+    open_et = datetime.combine(d, time(9, 30), tzinfo=ET)
+    close_et = (datetime.combine(d, market_calendar.session_close(d), tzinfo=ET)
+                + timedelta(minutes=5))
+    z = lambda t: t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return z(open_et), z(close_et)
+
+
 def fetch_day_bars(symbol: str, day: str):
     """Real 1-min OHLCV trade bars for one contract, ET index. Prints cost."""
-    start = f"{day}T13:30:00Z"
-    end = f"{day}T20:05:00Z"
+    start, end = session_window_utc(day)
     params = {"dataset": "OPRA.PILLAR", "symbols": symbol, "schema": "ohlcv-1m",
               "stype_in": "raw_symbol", "start": start, "end": end}
     try:
