@@ -97,6 +97,15 @@ def _num(value):
                                                      float("-inf")) else None
 
 
+def _count(value) -> str:
+    """A trade or win count as text: '48' for 48 or 48.0, '' when missing,
+    so a sentence drops its count instead of printing 'None'."""
+    v = _num(value)
+    if v is None:
+        return ""
+    return f"{int(v)}" if float(v).is_integer() else f"{v:g}"
+
+
 def _pct(value) -> str:
     """Render a percent the way the cards already do (no trailing zeros)."""
     return f"{value:g}%"
@@ -130,8 +139,8 @@ class Measured:
         if not self:
             return ""
         txt = f"{self.win_rate:g}%"
-        if self.trades:
-            txt += f" over {self.trades} {self.basis or 'trades'}"
+        if _count(self.trades):
+            txt += f" over {_count(self.trades)} {self.basis or 'trades'}"
         return txt
 
 
@@ -235,8 +244,11 @@ class StrategySpec:
         drops instead of going stale."""
         if not self.sniper:
             return ""
+        n = _count(self.sniper.trades)
+        if not n:
+            return f"{self.sniper.win_rate:g}% win rate in {self.sniper.basis or 'replays'}"
         return (f"{self.sniper.win_rate:g}% win rate over "
-                f"{self.sniper.trades} {self.sniper.basis or 'replays'}")
+                f"{n} {self.sniper.basis or 'replays'}")
 
     def sniper_card_txt(self) -> str:
         """The entry-card claim: 'won 40 of 48 out-of-sample replays (83 of
@@ -244,10 +256,13 @@ class StrategySpec:
         report."""
         if not self.sniper:
             return ""
-        if self.sniper.wins is not None and self.sniper.trades:
-            return (f"hit target {self.sniper.wins} of {self.sniper.trades} "
+        n, w = _count(self.sniper.trades), _count(self.sniper.wins)
+        if w and n:
+            return (f"hit target {w} of {n} "
                     f"in out-of-sample testing ({self.sniper.of_100()})")
-        return (f"{self.sniper.of_100()} over {self.sniper.trades} "
+        if not n:
+            return f"{self.sniper.of_100()} in {self.sniper.basis or 'replays'}"
+        return (f"{self.sniper.of_100()} over {n} "
                 f"{self.sniper.basis or 'replays'}")
 
     def sniper_measured_dict(self) -> dict:
@@ -292,7 +307,10 @@ class StrategySpec:
         no report."""
         if not self.sniper:
             return ""
-        return (f"{self.sniper.win_rate:.0f}% on {self.sniper.trades} "
+        n = _count(self.sniper.trades)
+        if not n:
+            return f"{self.sniper.win_rate:.0f}% on out-of-sample replays"
+        return (f"{self.sniper.win_rate:.0f}% on {n} "
                 "out-of-sample replays")
 
     def sniper_tp_txt(self) -> str:
