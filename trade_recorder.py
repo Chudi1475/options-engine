@@ -1240,6 +1240,13 @@ def _older_than(then, now_iso, seconds) -> bool:
         b = datetime.fromisoformat(str(now_iso))
     except (TypeError, ValueError):
         return False
+    # every stamp this reads is a *_utc field; a naive one (an older file, a
+    # restore, a hand edit) is UTC without its offset. Comparing it raw raised
+    # TypeError at boot and kept the recorder off for the whole process life.
+    if a.tzinfo is None:
+        a = a.replace(tzinfo=timezone.utc)
+    if b.tzinfo is None:
+        b = b.replace(tzinfo=timezone.utc)
     return (b - a).total_seconds() > seconds
 
 
