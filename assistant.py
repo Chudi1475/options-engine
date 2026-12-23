@@ -1240,11 +1240,13 @@ def _request_ticker(ticker: str, chat_id: str, asked_by: str = "") -> str:
     who = (asked_by or "").strip() or f"chat {chat_id}"
     pending = config.state_get("pending_tickers", {})
     already = ticker in pending
-    pending[ticker] = {"asked_by": who, "chat_id": str(chat_id)}
-    config.state_set("pending_tickers", pending)
+    if not already:
+        # the first asker stays on record; a repeat is not news to the owner
+        pending[ticker] = {"asked_by": who, "chat_id": str(chat_id)}
+        config.state_set("pending_tickers", pending)
     owner = telegram.primary_owner_id()
     pinged = False
-    if owner:
+    if owner and not already:
         err = telegram.send_to(
             owner,
             f"🆕 TICKER REQUEST\n{who} asked about {ticker}, which the bot "
