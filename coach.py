@@ -210,14 +210,15 @@ def reflect(session_date) -> dict:
                     "watch_tomorrow": "", "proposed_change": None})
             except Exception:
                 pass
-        n_real = sum(1 for i in imps if i.get("root_cause")
-                     not in (None, "none", "luck"))
+        real = [i for i in imps if isinstance(i, dict) and i.get("root_cause")
+                not in (None, "none", "luck")]
+        n_real = len(real)
         lines = []
         if entry["day_summary"]:
             lines.append(f"Coach's read: {entry['day_summary']}")
         lines.append(f"Imperfections found: {n_real}"
-                     + (f" (top: {imps[0]['what'][:120]})"
-                        if n_real and imps else ""))
+                     + (f" (top: {str(real[0].get('what', ''))[:120]})"
+                        if real and real[0].get("what") else ""))
         if entry["top_lesson"]:
             lines.append(f"Lesson now in the playbook: {entry['top_lesson']}")
         lines += escalations
