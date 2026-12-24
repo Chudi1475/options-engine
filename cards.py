@@ -637,10 +637,23 @@ def stop_card(pos, ev: dict) -> str:
     ])
 
 
+def _close_ct(day) -> str:
+    """That day's real closing bell as CT card text ('3 PM CT', '12 PM CT'),
+    from the same positions.close_t the expiry warning is timed by."""
+    try:
+        d = day if isinstance(day, date) else date.fromisoformat(str(day))
+        c = poslib.close_t(d)
+    except (TypeError, ValueError):
+        c = poslib.CLOSE_T
+    t = datetime(2000, 1, 1, c.hour, c.minute) - timedelta(hours=1)
+    return (t.strftime("%I %p" if not t.minute else "%I:%M %p").lstrip("0")
+            + " CT")
+
+
 def expiry_card(pos, ev: dict) -> str:
     return "\n".join([
         f"{_paper(pos)}⏰ CLOSE BEFORE EXPIRY",
-        f"{contract_str(pos)} expires TODAY at 3 PM CT and is still open "
+        f"{contract_str(pos)} expires TODAY at {_close_ct(pos.expiry)} and is still open "
         f"(now {ev['pct']:+.0f}%, {ev['source']}).",
         f"Close it in the next {config.EXPIRY_WARN_MINUTES} minutes. "
         "Same-day (0DTE) options can go to $0 at the bell.",
