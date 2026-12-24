@@ -1368,9 +1368,16 @@ def _verdict_sign(text):
     t = " ".join(str(text or "").lower().split())
     if not t or "not graded" in t or "still open" in t:
         return None
-    if re.search(r"\b(right|win|won|wins|winner)\b", t):
+    pos = re.search(r"\b(right|win|won|wins|winner)\b", t)
+    neg = re.search(r"\b(wrong|loss|lost|lose|loser)\b", t)
+    # both kinds present ("WRONG: the right move was puts"): the verdict leads
+    # the sentence, so the first one decides. Checking win first read that
+    # line as a claimed WIN and refused the whole import for it.
+    if pos and neg:
+        return 1 if pos.start() < neg.start() else -1
+    if pos:
         return 1
-    if re.search(r"\b(wrong|loss|lost|lose|loser)\b", t):
+    if neg:
         return -1
     return None
 
