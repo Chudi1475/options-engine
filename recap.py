@@ -202,7 +202,10 @@ def grade_alert(rec, bars, daily_closes, bracket):
         return None, None
     sigma = realized_vol(daily_closes, session)
     right = "C" if rec["direction"] == "call" else "P"
-    expiry = alert_ts.replace(hour=16, minute=0).to_pydatetime()
+    # the 0DTE contract dies at the day's real bell (13:00 on a half day),
+    # as the live monitor already prices it; 16:00 gave it 3 phantom hours
+    bell = poslib.close_t(session)
+    expiry = alert_ts.replace(hour=bell.hour, minute=bell.minute).to_pydatetime()
     T0 = max((expiry - alert_ts.to_pydatetime()).total_seconds(), 0) / (365 * 24 * 3600)
     entry_prem = bs_price(rec["spot"], rec["strike"], T0, sigma, right) * (1 + SLIPPAGE)
     if entry_prem <= 0:
