@@ -50,7 +50,12 @@ def yf_latest_price(yf_symbol: str):
             return None
         if isinstance(df.columns, pd.MultiIndex) and yf_symbol in df.columns.levels[0]:
             df = df[yf_symbol]
-        return float(df["Close"].iloc[-1])
+        # the last 1m row is often NaN (minute still forming). NaN slips past
+        # the monitor's None fallback and its 10% guard, so hand back the last
+        # real print, or None, which every caller already handles.
+        closes = pd.to_numeric(df["Close"], errors="coerce")
+        closes = closes[closes.map(lambda v: v == v and abs(v) != float("inf"))]
+        return float(closes.iloc[-1]) if len(closes) else None
     except Exception:
         return None
 
