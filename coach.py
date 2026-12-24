@@ -189,6 +189,9 @@ def reflect(session_date) -> dict:
         if not isinstance(parsed, dict):
             return {"summary": ""}
         imps = parsed.get("imperfections") or []
+        # model output: one malformed item must not sink every good sibling
+        imps = [i for i in imps if isinstance(i, dict)] \
+            if isinstance(imps, list) else []
         entry = {"date": str(session_date),
                  "reviewed_at": f"{datetime.now(ET):%Y-%m-%d %H:%M:%S}",
                  "imperfections": imps,
