@@ -1731,7 +1731,10 @@ class Service:
         except (ValueError, KeyError, TypeError):
             return
         gap = (now - last).total_seconds() / 60
-        if gap >= self.DOWNTIME_MIN and last.time() <= time(16, 0):
+        # the day's real bell: on a half day a heartbeat after 13:00 ET was
+        # the bot idling after the close, not down during market hours
+        if (gap >= self.DOWNTIME_MIN
+                and last.time() <= market_calendar.session_close(now.date())):
             self._hb_owner(
                 f"⚠️ Heartbeat: I was down ~{gap:.0f} min "
                 f"({last.astimezone(CT):%I:%M}–{now.astimezone(CT):%I:%M %p} CT) "
