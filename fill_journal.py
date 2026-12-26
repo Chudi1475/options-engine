@@ -242,7 +242,7 @@ _FEES = re.compile(r"\b(?:fees?|commission|comm)\s*:?\s*\$?(-?\d+(?:\.\d+)?)",
 # on disk.
 _QTY_PRICE = re.compile(
     r"(-?\d+(?:\.\d+)?)\s*(?:x|contracts?|cts?|lots?)?\s*"
-    r"(?:@|at|for|x|\*)\s*\$?(-?\d+(?:\.\d+)?)", re.I)
+    r"(?:@|at|for|x|\*)\s*\$?(-?(?:\d+(?:\.\d+)?|\.\d+))", re.I)
 
 # The narrow list, and it is narrow for a reason. It decides whether a message
 # is a fill report AT ALL, so every word in it has to be a statement about what
