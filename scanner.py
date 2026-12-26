@@ -173,6 +173,29 @@ def forward_grade_open_at(d: date) -> time:
             + timedelta(minutes=GRADE_SETTLE_MINUTES)).time()
 
 
+def listed_expiry(ticker: str, now: datetime) -> datetime:
+    """The expiry a live alert really trades, date AND time.
+
+    backtest.expiry_for names this week's Friday for a weekly ticker, and in a
+    Good Friday or Christmas week that day is closed. Step back to the last
+    session at or before it, snap to Yahoo's listed expiration, then take the
+    clock from THAT day's close, because the Thursday before a Friday holiday
+    is often a 13:00 half day (Jul 3 2025, Dec 24 2026). An ordinary week
+    returns exactly what expiry_for did."""
+    expiry_dt = expiry_for(ticker, now)
+    d = expiry_dt.date()
+    if not market_calendar.is_trading_day(d):
+        back = market_calendar.prev_trading_day(d)
+        # never into the past: a 0DTE ticker read on a weekend keeps the
+        # day expiry_for named rather than becoming last Friday's contract
+        if back >= now.date():
+            d = back
+    d = quotes.nearest_listed_expiry(ticker, d)
+    close = market_calendar.session_close(d)
+    return expiry_dt.replace(year=d.year, month=d.month, day=d.day,
+                             hour=close.hour, minute=close.minute, second=0)
+
+
 def forward_grade_session(now: datetime) -> date:
     """The session whose sniper candidates are due to be graded at this tick.
 
@@ -2619,7 +2642,7 @@ class Service:
                 mn = market_tools.market_now(t, cfg=self.cfg,
                                              allowed=self.ALLOWED_SETUPS)
                 try:
-                    exp = expiry_for(t, now)
+                    exp = listed_expiry(t, now)
                 except Exception:
                     exp = None
                 lines.append(cards.option_line(t, mn, exp))
@@ -3332,13 +3355,10 @@ class Service:
     def open_position(self, setup, now: datetime, bar_end=None,
                       gate_values=None):
         right = "C" if setup.direction == "call" else "P"
-        expiry_dt = expiry_for(setup.ticker, now)
-        # holiday weeks move weeklies (Friday holiday -> Thursday expiry)
-        expiry_date = quotes.nearest_listed_expiry(setup.ticker, expiry_dt.date())
-        if expiry_date != expiry_dt.date():
-            expiry_dt = expiry_dt.replace(year=expiry_date.year,
-                                          month=expiry_date.month,
-                                          day=expiry_date.day)
+        # holiday weeks move weeklies (Friday holiday -> Thursday expiry), and
+        # the time follows the day it moved to (#216)
+        expiry_dt = listed_expiry(setup.ticker, now)
+        expiry_date = expiry_dt.date()
 
         # earnings inside the option's life = a coin flip on the report,
         # not the momentum pattern we backtested. Skip, say why in the log.
