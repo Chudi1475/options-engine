@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import sys
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -62,6 +63,8 @@ from data_feed import DataFeed
 from positions import Position, PositionBook
 from strategy import Setup, StrategyConfig, detect_setup
 
+# a Telegram chat id: an integer, negative for groups and channels
+CHAT_ID_RE = re.compile(r"-?\d{1,20}")
 ET = ZoneInfo("America/New_York")
 CT = ZoneInfo("America/Chicago")  # display timezone ONLY — logic stays ET
 # built-in ticker -> Yahoo symbol map, kept as the FALLBACK for open
@@ -2485,12 +2488,8 @@ class Service:
                 lines.append(f"  {c}" + ("  (owner)" if c in owners else "  (added)"))
             return "\n".join(lines)
         if cmd == "/setaccount":
-            raw = args.replace(",", "").replace("$", "").strip()
-            try:
-                val = float(raw)
-                if val <= 0:
-                    raise ValueError
-            except ValueError:
+            val = config.parse_account(args)
+            if val is None or val <= 0:
                 return "Usage: /setaccount 25000  (your account size in dollars)"
             config.state_set("account_value", val)
             alloc = config.suggested_alloc_pct(config.RISK_PER_TRADE_PCT)
@@ -2558,6 +2557,8 @@ class Service:
             return learn.proposals_command(args)
         if cmd == "/reload":
             return self.cmd_reload()
+        if cmd in ("/commands", "/cmds"):
+            return cards.public_commands_card(self.ADMIN_CMDS)
         if cmd in ("/help", "/start"):
             return cards.help_card()
         # bare-symbol shortcut: /spx /qcom /gold /usdjpy /eurusd ... just work.
@@ -2947,6 +2948,13 @@ class Service:
             return ("Nobody's waiting to be added. Have them message the bot "
                     "first, then I'll text you their ID, or use "
                     "/adduser <their chat id>.")
+        # a Telegram chat id is an integer (negative for groups). Anything else
+        # would sit in every broadcast, fail every send, and turn each alert
+        # into "(retry)" duplicates for everyone else via pending_sends.
+        if not CHAT_ID_RE.fullmatch(target):
+            return (f"{target!r} isn't a chat ID. A chat ID is a number, like "
+                    "123456789. Have them message the bot and I'll text you "
+                    "theirs, then /adduser <that number>.")
         extra = [str(x) for x in config.state_get("extra_chat_ids", [])]
         if target in extra or target in telegram.owner_ids():
             return f"{target} already has access."
@@ -3004,11 +3012,11 @@ class Service:
         if open_pos:
             lines.append("Open positions:")
             for p in open_pos:
-                pct = p.last_mark_pct if p.last_mark_pct is not None else 0.0
                 # each trade's own stop: an open row can carry a stop from
                 # before the live setting moved, and /status is also what the
                 # chat brain reads as the bot's state
-                lines.append(f"  {cards.contract_str(p)}: {pct:+.1f}% "
+                lines.append(f"  {cards.contract_str(p)}: "
+                             f"{poslib.mark_text(p, 1)} "
                              f"({p.state}, in since {ct_hm(p.time_et)} CT, "
                              f"stop {poslib.stop_level(p):g}%)")
         else:
@@ -3135,11 +3143,20 @@ class Service:
             "old_bracket": self.old_bracket,
         }, sort_keys=True, default=str)
         phash = hashlib.sha256(policy.encode("utf-8")).hexdigest()[:16]
-        commit, deployment = "", ""
+        commit = ""
         res = storage_io.read_json(config.REPO_DIR / "release_manifest.json")
         if res.usable and isinstance(res.value, dict):
             commit = (res.value.get("source") or {}).get("commit") or ""
-            deployment = (res.value.get("deployed") or {}).get("deployment_id") or ""
+        if not commit:
+            # once per process (the context is cached): every row recorded
+            # from here on carries an empty source_commit, and nothing else
+            # says so. On Railway the usual cause is that the manifest is
+            # gitignored and never generated in the deploy (issue #41).
+            why = ("no source commit inside it" if res.usable
+                   else f"{res.status}{': ' + res.error[:80] if res.error else ''}")
+            print(f"recorder: release_manifest.json gave no source commit "
+                  f"({why}); recorded rows will carry an empty source_commit. "
+                  "Run python release_manifest.py in the deploy to fix it.")
         ctx = {
             "policy_hash": phash,
             # this bot has no declared strategy version string, so the version
@@ -3454,8 +3471,6 @@ class Service:
         # four (Astra section 5). decision_id is the strategy's commitment and
         # is deliberately NOT derived from it: multiple observations of a setup
         # are not permission to fire another trade.
-        bar_floor = now.replace(minute=now.minute - now.minute % 5, second=0,
-                                microsecond=0)
         candidate_id = trade_recorder.candidate_key(
             "momentum", setup.ticker, setup.direction, str(now.date()), bar_end)
         decision_id = event_journal.new_decision_id()
@@ -3665,7 +3680,7 @@ class Service:
             now.astimezone(ZoneInfo("UTC")).isoformat())
         if watch and self.heartbeat % 40 == 0:  # ~every 10 minutes
             states = ", ".join(
-                f"{p.ticker} {(p.last_mark_pct if p.last_mark_pct is not None else 0):+.1f}%"
+                f"{p.ticker} {poslib.mark_text(p, 1)}"
                 for p in watch)
             print(f"{now:%H:%M:%S} watching: {states}")
 
@@ -4353,7 +4368,7 @@ class Service:
                 except Exception as e:
                     print(f"{fired_at:%H:%M:%S} sniper selection not recorded "
                           f"for {yfs}: {e}")
-            results = self._deliver(intent, None, text=text)
+            self._deliver(intent, None, text=text)
             try:
                 fill_journal.note_signal(position_id=position_id, candidate_id=cid or "",
                     symbol=yfs, recipients=[dl.recipient_ref for dl in intent.deliveries()],
@@ -5177,7 +5192,7 @@ class Service:
             # session loop AND the round-the-clock daemon loop. Off by default
             # now, and off means it does not even collect.
             return
-        if os.environ.get("CATALYST_WATCH_ENABLED", "false").lower() != "true":
+        if not config.catalyst_watch_enabled():
             return
         thread = getattr(self, "_catalyst_worker", None)
         if thread is not None and thread.is_alive():
@@ -5231,6 +5246,7 @@ class Service:
         print(f"{config.VERSION_NAME}. "
               "Daemon mode: running around the clock. Commands answered "
               "any time; sessions run on trading days 8:31-15:12 CT.")
+        print(config.versions_line())  # what the BUILD installed (issue #61)
         while True:
             now = et_now()
             try:
