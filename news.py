@@ -20,7 +20,7 @@ on top of this.
 import re
 import time as time_mod
 import xml.etree.ElementTree as ETree
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import requests
