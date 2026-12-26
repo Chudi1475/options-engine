@@ -25,7 +25,6 @@ whose rules are inferred afterwards is not a measurement:
 """
 
 import contextlib
-import json
 import math
 from datetime import date as _date, datetime, timedelta
 from zoneinfo import ZoneInfo
