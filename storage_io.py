@@ -713,13 +713,33 @@ def write_text(path, text, durable=False,
     return _publish(path, payload, durable, budget_s)
 
 
+def _ends_torn(p: Path) -> bool:
+    """True when the file has bytes and the last one is not a newline: a
+    writer was cut off mid line. False for a missing, empty or unreadable
+    file, where there is nothing to separate from."""
+    try:
+        with p.open("rb") as f:
+            f.seek(0, os.SEEK_END)
+            if f.tell() == 0:
+                return False
+            f.seek(-1, os.SEEK_END)
+            return f.read(1) != b"\n"
+    except OSError:
+        return False
+
+
 def append_text(path, text, durable=False,
                 budget_s=DEFAULT_LOCK_BUDGET_S) -> WriteResult:
     """Append text under the file's lock.
 
     An append is not a replace, so there is nothing to stage: the one thing
     that has to be true is that a whole file rewrite of the same file cannot
-    be in flight while it happens, which is what the lock is for."""
+    be in flight while it happens, which is what the lock is for.
+
+    A file whose last line was torn (no trailing newline) gets a newline
+    first, so the new text starts on its own line instead of being glued
+    onto the fragment and lost with it. The fragment itself is left alone:
+    it stays a bad line the readers report."""
     p = Path(path)
     payload = str(text)
     n = len(payload.encode("utf-8"))
@@ -727,6 +747,9 @@ def append_text(path, text, durable=False,
         if not lk.held:
             _bump("write_failures")
             return WriteResult(False, "lock_unavailable", 0, n, lk.why, p)
+        if _ends_torn(p):
+            payload = "\n" + payload
+            n += 1
         free = _disk_free(p.parent)
         if free is not None and free < n + FREE_MARGIN_BYTES:
             _bump("write_failures")
