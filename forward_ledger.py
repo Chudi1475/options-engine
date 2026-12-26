@@ -25,7 +25,6 @@ whose rules are inferred afterwards is not a measurement:
 """
 
 import contextlib
-import json
 import math
 from datetime import date as _date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -424,7 +423,9 @@ def record_candidate(symbol: str, direction: str, price: float, atr: float,
         eid = candidate_id or candidate_id_for_ticket(
             symbol, direction, ticket, price, now)
         entry = float(ticket.get("entry", price))
-        stop = float(ticket.get("stop", 0))
+        if ticket.get("stop") is None:
+            return None   # no stop, no risk unit: nothing honest to grade
+        stop = float(ticket["stop"])
         risk = abs(entry - stop)
         if risk <= 0:
             return None
@@ -469,7 +470,10 @@ def record_candidate(symbol: str, direction: str, price: float, atr: float,
             # it still lands when the lock could not be taken across the dedup
             # read above. Losing an observation is the one failure this module
             # is not allowed to have.
-            storage_io.append_jsonl(LEDGER, rec)
+            res = storage_io.append_jsonl(LEDGER, rec)
+            if not res.ok:
+                print(f"forward_ledger: observation {eid} NOT saved to "
+                      f"{LEDGER.name}: {res.status} {res.error or ''}".rstrip())
         return eid
     except Exception:
         return None
