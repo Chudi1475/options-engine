@@ -34,6 +34,12 @@ def fmt_day(d: date) -> str:
 
 
 def expiry_str(expiry: date, today: date) -> str:
+    # /calls hands in expiry_for's datetime (the day at its close). A datetime
+    # never equals a date, so compare calendar days or TODAY can't show (#218)
+    if isinstance(expiry, datetime):
+        expiry = expiry.date()
+    if isinstance(today, datetime):
+        today = today.date()
     if expiry == today:
         return f"TODAY {fmt_day(expiry)}"
     return f"{expiry.strftime('%a')} {fmt_day(expiry)}"
