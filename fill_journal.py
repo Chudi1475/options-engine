@@ -255,7 +255,8 @@ _BUY_WORDS = re.compile(
     r"\b(bought|buy|filled|fill|opened|open|long|entry|entered|add|added|"
     r"averaged)\b", re.I)
 _SELL_WORDS = re.compile(
-    r"\b(sold|sell|closed|close|exited|exit|dumped|flat|out)\b", re.I)
+    r"\b(sold|sell|closed|close|exited|exit|dumped|flat|out|trim|trimmed|"
+    r"cashed|stopped|profit|profits|banked)\b", re.I)
 
 _CORRECTION = re.compile(
     r"\b(correction|corrections|correct|corrected|fix|fixed|actually|revise|"
