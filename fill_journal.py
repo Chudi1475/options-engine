@@ -348,6 +348,12 @@ def parse_report(text: str, on_day=None) -> dict:
         body = (body[:mf.start()] + " " + body[mf.end():]).strip()
 
     m = _QTY_PRICE.search(body)
+    if m and _QTY_PRICE.search(body, m.end()):
+        # two quantity@price pairs in one message. Logging the first and
+        # dropping the rest is a silent wrong count, so ask for one at a time.
+        out["is_report"] = True
+        out["reason"] = "multiple_fills"
+        return out
     if m:
         try:
             qty_raw = float(m.group(1))
@@ -1013,6 +1019,11 @@ def _handle(user_ref, text, candidates, message_id, reply_message_id,
                         "I only log whole contracts. One contract cannot sell "
                         "half, so tell me the whole number you actually "
                         "traded, like  2 @ 1.35", reason=p["reason"])
+        if p["reason"] == "multiple_fills":
+            return done(INCOMPLETE,
+                        "That looks like more than one fill, so I did not log "
+                        "any of it. Send them one per message, like  bought 2 "
+                        "@ 1.35  then  bought 1 @ 1.20", reason=p["reason"])
         if p["reason"] in ("non_positive_quantity", "non_positive_price",
                            "negative_fees"):
             return done(REJECTED,
