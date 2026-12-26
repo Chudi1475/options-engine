@@ -19,9 +19,11 @@ honestly. A position closed by the new rules keeps getting marked until its
 old-rules shadow also closes — otherwise the comparison would be rigged.
 """
 
-import json
 import math
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import dataclass, field, fields
+# not called here: test_speed_fixes patches positions.asdict to prove save()
+# never deep-copies rows again, so the name has to exist on this module
+from dataclasses import asdict  # noqa: F401
 from datetime import date, datetime, time
 
 import config
