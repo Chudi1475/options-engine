@@ -92,8 +92,11 @@ def eligible(p):
 def score(positions, paths):
     """Per-rule results on the trades that have a recorded path."""
     from positions import stop_level
-    rules = {"now": ("bot plan today (half at +25, rest on 40 pt drop)",
-                     *current_rule())}
+    arm, give, frac = current_rule()
+    # the label reads the same settings the simulation runs on, so it can
+    # never describe one rule while the numbers come from another
+    rules = {"now": (f"bot plan today (half at +{arm:g}, rest on {give:g} pt "
+                     "drop)", arm, give, frac)}
     rules.update(CANDIDATES)
     res = {k: [] for k in rules}
     used = []
@@ -149,9 +152,11 @@ def weekly_lines(book, today: date) -> list:
                f"average banked per trade"]
         for k in ("now", "third", "one_now", "one_trail20", "one_trail30"):
             r = s[k]
+            # no winning trade under a rule means no average win, not +0%
+            avg_win = (f"{r['avg_win_pct']:+.0f}%"
+                       if r["avg_win_pct"] is not None else "n/a")
             out.append(f"  {r['label']}: {r['avg_pct']:+.0f}% "
-                       f"(wins {r['win_rate']:.0f}%, avg win "
-                       f"{(r['avg_win_pct'] or 0):+.0f}%)")
+                       f"(wins {r['win_rate']:.0f}%, avg win {avg_win})")
         one = max(("one_now", "one_trail20", "one_trail30"),
                   key=lambda k: s[k]["avg_pct"])
         multi = max(("now", "third"), key=lambda k: s[k]["avg_pct"])

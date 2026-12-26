@@ -38,6 +38,7 @@ import requests
 import yfinance as yf
 
 import config
+import storage_io
 
 ET = ZoneInfo("America/New_York")
 CT = ZoneInfo("America/Chicago")  # display timezone ONLY — logic stays ET
@@ -103,8 +104,16 @@ def fetch_calendar() -> list:
         r = requests.get(CALENDAR_URL, timeout=20)
         r.raise_for_status()
         events = r.json()
-        CALENDAR_CACHE.write_text(
-            json.dumps({"fetched_on": today, "events": events}), encoding="utf-8")
+        # through storage_io like every other state file: atomic, and a failed
+        # write (full volume, unwritable dir) comes back as a status instead of
+        # an OSError that would take the morning report, and at startup the
+        # whole bot, down with it. The events are good either way.
+        res = storage_io.write_json(
+            CALENDAR_CACHE, {"fetched_on": today, "events": events}, indent=None)
+        if not res.ok:
+            print(f"risk gate: calendar cache not saved ({res.status}"
+                  f"{': ' + res.error[:120] if res.error else ''}); "
+                  "using today's fetch without it")
         return events
     except (requests.RequestException, ValueError):
         return cache.get("events", [])  # stale is better than blind
@@ -261,7 +270,12 @@ def anthropic_news_check(today: date):
             },
             timeout=90)
         if r.status_code != 200:
-            return None      # a refusal is not a billable call
+            # a refusal is not a billable call, but a check that fails the
+            # same way every morning (bad key, retired model) needs its
+            # reason in the log: the card only says it "did not run"
+            print(f"risk gate: news check refused, HTTP {r.status_code} "
+                  f"{r.text[:160]}")
+            return None
         config.api_note_call("scheduled")
         text = "".join(b.get("text", "") for b in r.json().get("content", [])
                        if b.get("type") == "text")
@@ -270,8 +284,11 @@ def anthropic_news_check(today: date):
         if m:
             reason = (m.group(2).strip().splitlines() or ["news check"])[0][:140]
             return m.group(1).lower(), reason
-    except Exception:
-        pass
+        print(f"risk gate: news check reply had no GREEN/YELLOW/RED: "
+              f"{text[:160]!r}")
+    except Exception as e:
+        print(f"risk gate: news check failed ({type(e).__name__}: "
+              f"{str(e)[:160]})")
     return None
 
 
