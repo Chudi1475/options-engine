@@ -19,9 +19,11 @@ honestly. A position closed by the new rules keeps getting marked until its
 old-rules shadow also closes — otherwise the comparison would be rigged.
 """
 
-import json
 import math
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import dataclass, field, fields
+# not called here: test_speed_fixes patches positions.asdict to prove save()
+# never deep-copies rows again, so the name has to exist on this module
+from dataclasses import asdict  # noqa: F401
 from datetime import date, datetime, time
 
 import config
@@ -588,6 +590,12 @@ class PositionBook:
 
     def closed(self) -> list:
         return [p for p in self.positions if p.final_pnl_pct is not None]
+
+    def settled(self) -> list:
+        """Every position that closed, graded or not. closed() is the graded
+        subset everything statistical reads; this is for counting the ones
+        that closed without a price ever being seen (issue #56)."""
+        return [p for p in self.positions if p.state == "closed"]
 
     def for_date(self, day) -> list:
         return [p for p in self.positions if p.date == str(day)]

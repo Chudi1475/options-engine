@@ -243,7 +243,12 @@ def anthropic_news_check(today: date):
             },
             timeout=90)
         if r.status_code != 200:
-            return None      # a refusal is not a billable call
+            # a refusal is not a billable call, but a check that fails the
+            # same way every morning (bad key, retired model) needs its
+            # reason in the log: the card only says it "did not run"
+            print(f"risk gate: news check refused, HTTP {r.status_code} "
+                  f"{r.text[:160]}")
+            return None
         config.api_note_call("scheduled")
         text = "".join(b.get("text", "") for b in r.json().get("content", [])
                        if b.get("type") == "text")
@@ -252,8 +257,11 @@ def anthropic_news_check(today: date):
         if m:
             reason = (m.group(2).strip().splitlines() or ["news check"])[0][:140]
             return m.group(1).lower(), reason
-    except Exception:
-        pass
+        print(f"risk gate: news check reply had no GREEN/YELLOW/RED: "
+              f"{text[:160]!r}")
+    except Exception as e:
+        print(f"risk gate: news check failed ({type(e).__name__}: "
+              f"{str(e)[:160]})")
     return None
 
 
