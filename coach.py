@@ -27,6 +27,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import config
+import storage_io
 
 ET = ZoneInfo("America/New_York")
 REVIEWS = config.DATA_DIR / "coach_reviews.jsonl"
@@ -86,12 +87,13 @@ def _jl_read(path) -> list:
         return []
 
 
-def _jl_append(path, obj):
-    try:
-        with path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(obj) + "\n")
-    except OSError:
-        pass
+def _jl_append(path, obj) -> bool:
+    """Append one row through storage_io (locked, safe after a torn line).
+    A failed write is said out loud instead of silently dropped."""
+    res = storage_io.append_jsonl(path, obj)
+    if not res.ok:
+        print(f"coach: {path.name} row not saved ({res.status}: {res.error})")
+    return bool(res.ok)
 
 
 def gather_dossier(session_date) -> dict:
@@ -150,17 +152,57 @@ def _track_proposals(session_date, imperfections) -> list:
         prior = by_key.get(key, [])
         if any(p.get("date") == day for p in prior):
             continue  # one sighting per day
-        _jl_append(PROPOSALS, {
+        row = {
             "date": day, "key": key, "proposal": imp["proposal"],
             "root_cause": imp.get("root_cause"),
             "hindsight_risk": imp.get("hindsight_risk"),
-            "sightings": len(prior) + 1})
-        if len(prior) + 1 == ESCALATE_AT:
+            "sightings": len(prior) + 1}
+        sightings = row["sightings"]
+        _jl_append(PROPOSALS, row)
+        # seen now, so a second imperfection with this key tonight is the
+        # same day's sighting and is skipped by the guard above
+        by_key.setdefault(key, []).append(row)
+        if sightings == ESCALATE_AT:
             escalations.append(
                 f"'{imp['proposal']}' has now come up on {ESCALATE_AT} "
                 "different days. That is a pattern, not hindsight. Worth a "
                 "real backtest round.")
     return escalations
+
+
+def _record_lesson(session_date, entry) -> str:
+    """Write the coach's top lesson to lessons.jsonl and say what happened:
+    "saved", "proposal" (it reads as a rule change, so learn diverts it to
+    the proposal registry instead of the digest) or "failed" (the write did
+    not land). The card used to claim the lesson was in the playbook in all
+    three cases."""
+    lesson = entry["top_lesson"]
+    try:
+        import learn
+        diverted = learn._is_rule_change(lesson)
+        landed = learn._append_lesson({
+            "session": str(session_date),
+            "graded_at": entry["reviewed_at"],
+            "wins": 0, "losses": 0, "trades": [],
+            "review": f"coach: {entry['day_summary']}"[:400],
+            "lessons": [lesson],
+            "watch_tomorrow": "", "proposed_change": None})
+    except Exception as e:
+        print(f"coach: top lesson was not recorded ({str(e)[:120]})")
+        return "failed"
+    if diverted:
+        return "proposal"
+    return "saved" if landed else "failed"
+
+
+def _lesson_line(lesson, outcome) -> str:
+    """The card line for the top lesson, true to where it actually went."""
+    if outcome == "saved":
+        return f"Lesson now in the playbook: {lesson}"
+    if outcome == "proposal":
+        return ("Top lesson reads as a rule change, so it went to the "
+                f"proposals list for your approval, not the playbook: {lesson}")
+    return f"Lesson NOT saved (the lessons file write failed): {lesson}"
 
 
 def reflect(session_date) -> dict:
@@ -198,18 +240,8 @@ def reflect(session_date) -> dict:
         escalations = _track_proposals(session_date, imps)
         # the top lesson feeds the digest the chat brain reads every reply:
         # this is the loop where the bot teaches itself
-        if entry["top_lesson"]:
-            try:
-                import learn
-                learn._append_lesson({
-                    "session": str(session_date),
-                    "graded_at": entry["reviewed_at"],
-                    "wins": 0, "losses": 0, "trades": [],
-                    "review": f"coach: {entry['day_summary']}"[:400],
-                    "lessons": [entry["top_lesson"]],
-                    "watch_tomorrow": "", "proposed_change": None})
-            except Exception:
-                pass
+        lesson_outcome = (_record_lesson(session_date, entry)
+                          if entry["top_lesson"] else None)
         real = [i for i in imps if isinstance(i, dict) and i.get("root_cause")
                 not in (None, "none", "luck")]
         n_real = len(real)
@@ -220,7 +252,7 @@ def reflect(session_date) -> dict:
                      + (f" (top: {str(real[0].get('what', ''))[:120]})"
                         if real and real[0].get("what") else ""))
         if entry["top_lesson"]:
-            lines.append(f"Lesson now in the playbook: {entry['top_lesson']}")
+            lines.append(_lesson_line(entry["top_lesson"], lesson_outcome))
         lines += escalations
         return {"summary": "\n".join(lines), "entry": entry}
     except Exception as e:
