@@ -237,7 +237,9 @@ _TIME_MERIDIEM = re.compile(
 # and "1.35 contract" are not read as cents.
 _CENTS_AFTER = re.compile(r"\s*(?:¢|cents?\b|c(?![a-z]))", re.I)
 
-_FEES = re.compile(r"\b(?:fees?|commission|comm)\s*:?\s*\$?(-?\d+(?:\.\d+)?)",
+_FEES = re.compile(r"\b(?:fees?|commission|comm)\s*:?\s*\$?"
+                   r"(-?(?:\d+(?:\.\d+)?|\.\d+))"
+                   r"(\s*(?:\u00a2|cents?\b|c(?![a-z])))?",
                    re.I)
 
 # quantity, an optional unit word, a separator, then a price. A comma is NOT a
@@ -357,6 +359,8 @@ def parse_report(text: str, on_day=None) -> dict:
     if mf:
         try:
             out["fees"] = float(mf.group(1))
+            if mf.group(2):  # "65c": a per-contract commission in cents
+                out["fees"] = out["fees"] / 100.0
         except ValueError:
             out["fees"] = None
         body = (body[:mf.start()] + " " + body[mf.end():]).strip()
