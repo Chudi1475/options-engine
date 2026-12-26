@@ -233,7 +233,20 @@ _TIME_ZONED = re.compile(
 _TIME_MERIDIEM = re.compile(
     r"\b(\d{1,2}):([0-5]\d)(?::([0-5]\d))?\s*(am|pm)\b()", re.I)
 
-_FEES = re.compile(r"\b(?:fees?|commission|comm)\s*:?\s*\$?(-?\d+(?:\.\d+)?)",
+# a cents unit written right after the price. Word-bounded so "1.35 calls"
+# and "1.35 contract" are not read as cents.
+_CENTS_AFTER = re.compile(r"\s*(?:¢|cents?\b|c(?![a-z]))", re.I)
+
+# "sold 1 of 2 @ 2.10": the number touching the separator is the position's
+# size, the one before "of" is what was traded. "1/2 @" is refused: it can
+# mean one of two contracts or half of a bigger position.
+_PART_OF = re.compile(r"(\d+)\s*(?:out\s+of|of)\s*(?:(?:my|the|our|those|these)\s+)?"
+                      r"(\d+)\s*$", re.I)
+_SLASH_QTY = re.compile(r"\d+\s*/\s*(\d+)\s*$")
+
+_FEES = re.compile(r"\b(?:fees?|commission|comm)\s*:?\s*\$?"
+                   r"(-?(?:\d+(?:\.\d+)?|\.\d+))"
+                   r"(\s*(?:\u00a2|cents?\b|c(?![a-z])))?",
                    re.I)
 
 # quantity, an optional unit word, a separator, then a price. A comma is NOT a
@@ -242,7 +255,13 @@ _FEES = re.compile(r"\b(?:fees?|commission|comm)\s*:?\s*\$?(-?\d+(?:\.\d+)?)",
 # on disk.
 _QTY_PRICE = re.compile(
     r"(-?\d+(?:\.\d+)?)\s*(?:x|contracts?|cts?|lots?)?\s*"
-    r"(?:@|at|for|x|\*)\s*\$?(-?\d+(?:\.\d+)?)", re.I)
+    r"(?:@|at|for|x|\*)\s*\$?(-?(?:\d+(?:\.\d+)?|\.\d+))", re.I)
+# the same pair joined by a separator that can only be one. Tried first: in
+# "SPY 640 x2 @ 1.80" the x belongs to the quantity, and the loose form above
+# would read the strike as 640 contracts and the 2 as the price.
+_QTY_PRICE_STRICT = re.compile(
+    r"(-?\d+(?:\.\d+)?)\s*(?:x|contracts?|cts?|lots?)?\s*"
+    r"(?:@|at|for|\*)\s*\$?(-?(?:\d+(?:\.\d+)?|\.\d+))", re.I)
 
 # The narrow list, and it is narrow for a reason. It decides whether a message
 # is a fill report AT ALL, so every word in it has to be a statement about what
@@ -252,10 +271,14 @@ _QTY_PRICE = re.compile(
 _REPORT_VERB = re.compile(r"\b(bought|sold|filled)\b", re.I)
 
 _BUY_WORDS = re.compile(
-    r"\b(bought|buy|filled|fill|opened|open|long|entry|entered|add|added|"
+    r"\b(bought|buy|opened|open|long|entry|entered|add|added|"
     r"averaged)\b", re.I)
+# "filled" and "fill" are not here: they say an order executed, not which
+# side. "got filled on my sell, 2 @ 1.80" is a sale, and a bare "filled 2 @
+# 1.80" is left to the card it replies to (step 5 of _handle).
 _SELL_WORDS = re.compile(
-    r"\b(sold|sell|closed|close|exited|exit|dumped|flat|out)\b", re.I)
+    r"\b(sold|sell|closed|close|exited|exit|dumped|flat|out|trim|trimmed|"
+    r"cashed|stopped|profit|profits|banked)\b", re.I)
 
 _CORRECTION = re.compile(
     r"\b(correction|corrections|correct|corrected|fix|fixed|actually|revise|"
@@ -343,17 +366,36 @@ def parse_report(text: str, on_day=None) -> dict:
     if mf:
         try:
             out["fees"] = float(mf.group(1))
+            if mf.group(2):  # "65c": a per-contract commission in cents
+                out["fees"] = out["fees"] / 100.0
         except ValueError:
             out["fees"] = None
         body = (body[:mf.start()] + " " + body[mf.end():]).strip()
 
-    m = _QTY_PRICE.search(body)
+    m = _QTY_PRICE_STRICT.search(body) or _QTY_PRICE.search(body)
+    if m and _QTY_PRICE.search(body, m.end()):
+        # two quantity@price pairs in one message. Logging the first and
+        # dropping the rest is a silent wrong count, so ask for one at a time.
+        out["is_report"] = True
+        out["reason"] = "multiple_fills"
+        return out
     if m:
         try:
             qty_raw = float(m.group(1))
             price = float(m.group(2))
         except ValueError:
             qty_raw, price = None, None
+        # "95c" / "95 cents" is a sub-dollar premium, not $95 a contract
+        if price is not None and _CENTS_AFTER.match(body, m.end()):
+            price = price / 100.0
+        # the text up to and including the quantity number
+        head = body[:m.end(1)]
+        part = _PART_OF.search(head)
+        if part:
+            qty_raw = float(part.group(1))
+        elif _SLASH_QTY.search(head):
+            qty_raw = None          # asked again below, never guessed
+            out["ambiguous_quantity"] = True
         out["quantity_raw"] = qty_raw
         out["price"] = price
         out["is_report"] = True
@@ -362,7 +404,20 @@ def parse_report(text: str, on_day=None) -> dict:
     b = _BUY_WORDS.search(body)
     s = _SELL_WORDS.search(body)
     if b and s:
-        out["action"] = BUY if b.start() < s.start() else SELL
+        # both kinds of word: the verb that governs the quantity@price is the
+        # one right before it. "still have 1 open, sold 2 @ 1.80" is a sale;
+        # reading the FIRST verb made it a buy. With no verb before the match,
+        # keep the old first-word rule.
+        before = m.start() if m else None
+        near = None
+        if before is not None:
+            verbs = [(v.start(), BUY) for v in _BUY_WORDS.finditer(body)
+                     if v.start() < before]
+            verbs += [(v.start(), SELL) for v in _SELL_WORDS.finditer(body)
+                      if v.start() < before]
+            if verbs:
+                near = max(verbs)[1]
+        out["action"] = near or (BUY if b.start() < s.start() else SELL)
     elif b:
         out["action"] = BUY
     elif s:
@@ -377,7 +432,8 @@ def parse_report(text: str, on_day=None) -> dict:
         return out
 
     if out["quantity_raw"] is None or out["price"] is None:
-        out["reason"] = "missing_quantity_or_price"
+        out["reason"] = ("ambiguous_quantity" if out.get("ambiguous_quantity")
+                         else "missing_quantity_or_price")
         return out
     if out["quantity_raw"] != int(out["quantity_raw"]):
         # Astra section 6: one contract cannot sell half. A fractional report
@@ -1027,11 +1083,21 @@ def _handle(user_ref, text, candidates, message_id, reply_message_id,
                         "I only log whole contracts. One contract cannot sell "
                         "half, so tell me the whole number you actually "
                         "traded, like  2 @ 1.35", reason=p["reason"])
+        if p["reason"] == "multiple_fills":
+            return done(INCOMPLETE,
+                        "That looks like more than one fill, so I did not log "
+                        "any of it. Send them one per message, like  bought 2 "
+                        "@ 1.35  then  bought 1 @ 1.20", reason=p["reason"])
         if p["reason"] in ("non_positive_quantity", "non_positive_price",
                            "negative_fees"):
             return done(REJECTED,
                         "That quantity or price does not look right, so I did "
                         "not log it. Try it like  2 @ 1.35", reason=p["reason"])
+        if p["reason"] == "ambiguous_quantity":
+            return done(INCOMPLETE,
+                        "How many contracts was that? 1/2 could be one of "
+                        "two or half of a bigger position, so I did not "
+                        "guess. Reply like  sold 1 @ 2.10", reason=p["reason"])
         return done(INCOMPLETE,
                     "I need both the quantity and the price to log a fill. "
                     "Reply like  2 @ 1.35  and I will write it down.",
@@ -1116,6 +1182,9 @@ def _handle(user_ref, text, candidates, message_id, reply_message_id,
             row = _supersede(prior, quantity=p["quantity"],
                              fill_price=p["price"], fees=p["fees"],
                              executed_at_utc=p["executed_at_utc"],
+                             # the clock the corrected time was read in. None
+                             # (no time restated) keeps the prior label.
+                             executed_at_zone=p["executed_at_zone"] or None,
                              reported_at_utc=now, evidence_reference=msg_ref,
                              resolution_basis=basis, source_message_ref=msg_ref)
             return done(REVISION,
