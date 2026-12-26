@@ -2,6 +2,7 @@
 
 import os
 from datetime import datetime, time, timedelta
+from time import monotonic as _monotonic
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -9,6 +10,23 @@ import requests
 import yfinance as yf
 
 ET = ZoneInfo("America/New_York")
+
+# Issue #53: latest_price runs every poll, so a stuck Alpaca failure is logged
+# once per (symbol, error type) per window instead of never or every 15s.
+FALLBACK_LOG_EVERY_S = 15 * 60
+_FALLBACK_LOGGED = {}
+_clock = _monotonic
+
+
+def _note_fallback(yf_symbol: str, err: Exception) -> None:
+    key = (yf_symbol, type(err).__name__)
+    now_s = _clock()
+    last = _FALLBACK_LOGGED.get(key)
+    if last is not None and now_s - last < FALLBACK_LOG_EVERY_S:
+        return
+    _FALLBACK_LOGGED[key] = now_s
+    print(f"alpaca latest_price failed for {yf_symbol}, using yfinance "
+          f"(may be delayed): {type(err).__name__}: {err}")
 ALPACA_DATA = "https://data.alpaca.markets"
 
 
@@ -50,7 +68,12 @@ def yf_latest_price(yf_symbol: str):
             return None
         if isinstance(df.columns, pd.MultiIndex) and yf_symbol in df.columns.levels[0]:
             df = df[yf_symbol]
-        return float(df["Close"].iloc[-1])
+        # the last 1m row is often NaN (minute still forming). NaN slips past
+        # the monitor's None fallback and its 10% guard, so hand back the last
+        # real print, or None, which every caller already handles.
+        closes = pd.to_numeric(df["Close"], errors="coerce")
+        closes = closes[closes.map(lambda v: v == v and abs(v) != float("inf"))]
+        return float(closes.iloc[-1]) if len(closes) else None
     except Exception:
         return None
 
@@ -143,6 +166,6 @@ class DataFeed:
         if self.alpaca and not yf_symbol.startswith("^") and not is_weekend:
             try:
                 return self.alpaca.latest_price(yf_symbol)
-            except Exception:
-                pass
+            except Exception as e:
+                _note_fallback(yf_symbol, e)
         return yf_latest_price(yf_symbol)
