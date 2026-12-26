@@ -224,7 +224,15 @@ def review_history(max_new: int = 25) -> int:
                  "reviewed_at": et_now().strftime("%Y-%m-%d %H:%M:%S %Z")}
         entry["revision"] = 1
         entry["payload_hash"] = _payload_hash(entry)
-        storage_io.append_jsonl(REVIEWS_FILE, entry)
+        saved = storage_io.append_jsonl(REVIEWS_FILE, entry)
+        if not saved.ok:
+            # the review row is what marks this trade done (_reviewed_ids).
+            # Without it the trade comes back tomorrow, so writing its lesson
+            # now would put a second copy in the digest on the retry.
+            print(f"learn: review for {p.id} NOT saved to {REVIEWS_FILE.name}: "
+                  f"{saved.status} {saved.error or ''}".rstrip()
+                  + "; lesson held until it is")
+            continue
         # a real lesson from a deep review feeds the same digest the brain
         # reads, so it carries its provenance: which trade it came from, how
         # much weight it has earned, and which review revision produced it.
@@ -649,7 +657,10 @@ def track_proposal(text, session, source="nightly") -> dict:
             return out
     row = {"key": key, "text": str(text).strip(), "first": str(session),
            "last": str(session), "times": 1, "status": "pending",
-           "source": str(source)}
+           "source": str(source),
+           # its number for good: the owner decides by it, so deciding or
+           # adding another proposal must never move it
+           "num": max(_numbers(rows).values(), default=0) + 1}
     rows.append(row)
     config.state_set(PROPOSALS_KEY, rows)
     out = dict(row)
@@ -657,12 +668,38 @@ def track_proposal(text, session, source="nightly") -> dict:
     return out
 
 
+def _numbers(rows) -> dict:
+    """{row key: its permanent proposal number}.
+
+    A row created since numbering began carries its own "num". Older rows
+    never got one, so they are numbered 1..n in first-seen order, and that
+    set never grows (every new row brings a num above them), so their numbers
+    never move either. Positions in the pending list used to be the numbers,
+    which shifted the moment one proposal was decided: "/proposals no 2"
+    typed against the list just read then hit the old #3."""
+    out, legacy = {}, []
+    for r in rows:
+        n = r.get("num")
+        if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+            out[r.get("key")] = n
+        else:
+            legacy.append(r)
+    legacy.sort(key=lambda r: (str(r.get("first") or ""), str(r.get("key") or "")))
+    taken = set(out.values())
+    n = 0
+    for r in legacy:
+        n += 1
+        while n in taken:
+            n += 1
+        out[r.get("key")] = n
+    return out
+
+
 def _pending_sorted(rows) -> list:
-    """Pending proposals in first-seen order. New ones append at the end, so
-    the numbers /proposals shows stay stable while the owner replies."""
+    """Pending proposals in number order (which is first-seen order)."""
+    nums = _numbers(rows)
     return sorted([r for r in rows if r.get("status", "pending") == "pending"],
-                  key=lambda r: (str(r.get("first") or ""),
-                                 str(r.get("key") or "")))
+                  key=lambda r: nums.get(r.get("key"), 0))
 
 
 def proposals_text() -> str:
@@ -670,10 +707,12 @@ def proposals_text() -> str:
     plus coach ideas recurring across days, in one place."""
     rows = proposals_list()
     pending = _pending_sorted(rows)
+    nums = _numbers(rows)
     lines = []
     if pending:
         lines.append(f"💡 PENDING RULE PROPOSALS ({len(pending)}):")
-        for i, r in enumerate(pending, 1):
+        for r in pending:
+            i = nums.get(r.get("key"))
             times = int(r.get("times", 1))
             nights = "night" if times == 1 else "nights"
             lines.append(f"{i}. {r.get('text')}")
@@ -724,10 +763,16 @@ def _decide_proposal(n_str, status, note="") -> str:
         return ("Usage: /proposals ok <n>  or  /proposals no <n>  "
                 "(numbers from /proposals)")
     rows = proposals_list()
-    pending = _pending_sorted(rows)
-    if not 1 <= n <= len(pending):
+    nums = _numbers(rows)
+    row = next((r for r in rows if nums.get(r.get("key")) == n), None)
+    if row is None:
         return f"No pending proposal #{n}. /proposals shows what's on the table."
-    row = pending[n - 1]  # same dict object as in rows, so the edit persists
+    if row.get("status", "pending") != "pending":
+        # already decided: a repeat, or a crash replaying the command. The
+        # number still means this one proposal, so nothing else moves.
+        return (f"#{n} was already {row.get('status')} on "
+                f"{row.get('decided', '?')}: {str(row.get('text'))[:120]}")
+    row["num"] = n  # pin it, so the number survives any later edit
     row["status"] = status
     row["decided"] = str(et_now().date())
     if note:
@@ -1368,9 +1413,16 @@ def _verdict_sign(text):
     t = " ".join(str(text or "").lower().split())
     if not t or "not graded" in t or "still open" in t:
         return None
-    if re.search(r"\b(right|win|won|wins|winner)\b", t):
+    pos = re.search(r"\b(right|win|won|wins|winner)\b", t)
+    neg = re.search(r"\b(wrong|loss|lost|lose|loser)\b", t)
+    # both kinds present ("WRONG: the right move was puts"): the verdict leads
+    # the sentence, so the first one decides. Checking win first read that
+    # line as a claimed WIN and refused the whole import for it.
+    if pos and neg:
+        return 1 if pos.start() < neg.start() else -1
+    if pos:
         return 1
-    if re.search(r"\b(wrong|loss|lost|lose|loser)\b", t):
+    if neg:
         return -1
     return None
 
