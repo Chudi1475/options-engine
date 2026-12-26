@@ -82,14 +82,30 @@ def entry_features(row, intraday, daily):
 
 
 def wr(trades):
+    """Win rate in percent, or None when there are no trades: an empty group
+    has no win rate, and printing 0% would be a stat no trade produced."""
+    if not trades:
+        return None
     w = sum(1 for t in trades if t["pnl"] > 0)
-    return w / len(trades) * 100 if trades else 0
+    return w / len(trades) * 100
+
+
+def wr_txt(trades, digits=0):
+    rate = wr(trades)
+    return "n/a" if rate is None else f"{rate:.{digits}f}%"
+
+
+def avg_txt(series):
+    """Signed mean of a column, or n/a when it has no values (an empty side,
+    or a column that is blank for every trip in it)."""
+    m = series.mean()
+    return "n/a" if pd.isna(m) else f"{m:+.2f}"
 
 
 def fmt_split(name, trades_true, trades_false, label_true, label_false):
     return (
-        f"| {name} | {label_true}: **{wr(trades_true):.0f}%** ({len(trades_true)}) "
-        f"| {label_false}: **{wr(trades_false):.0f}%** ({len(trades_false)}) |"
+        f"| {name} | {label_true}: **{wr_txt(trades_true)}** ({len(trades_true)}) "
+        f"| {label_false}: **{wr_txt(trades_false)}** ({len(trades_false)}) |"
     )
 
 
@@ -120,7 +136,7 @@ def main():
     add("")
     add(f"{n} of {len(trips)} round trips had usable 5-minute market data at entry "
         f"({skipped} skipped — delisted ticker or missing bars). "
-        f"Baseline win rate in this sample: **{wr(df.to_dict('records')):.1f}%**.")
+        f"Baseline win rate in this sample: **{wr_txt(df.to_dict('records'), 1)}**.")
     add("")
     add("All features are computed from bars at or before the entry fill — no lookahead. "
         "This is one month of data (in-sample); treat differences with small counts as noise.")
@@ -139,7 +155,7 @@ def main():
         ("entry_price", "Premium paid ($)"),
         ("qty", "Contracts"),
     ]:
-        add(f"| {label} | {wins[col].mean():+.2f} | {losses[col].mean():+.2f} |")
+        add(f"| {label} | {avg_txt(wins[col])} | {avg_txt(losses[col])} |")
     add("")
 
     add("## Win rate by condition")
@@ -178,7 +194,7 @@ def main():
         buckets[ts.strftime("%H:") + ("00" if ts.minute < 30 else "30")].append(r)
     for b in sorted(buckets):
         bt = buckets[b]
-        add(f"| {b} | {wr(bt):.0f}% | {len(bt)} | ${sum(t['pnl'] for t in bt):,.0f} |")
+        add(f"| {b} | {wr_txt(bt)} | {len(bt)} | ${sum(t['pnl'] for t in bt):,.0f} |")
     add("")
 
     # candidate setup: the conditions that held up, combined
@@ -196,13 +212,13 @@ def main():
     add("**Setup:** 0-1 DTE call, entered after the first 15 minutes, when 15-min "
         "momentum on the underlying is positive.")
     add("")
-    add(f"- Matching trades: **{len(combo)}** — win rate **{wr(combo):.1f}%**, "
+    add(f"- Matching trades: **{len(combo)}** — win rate **{wr_txt(combo, 1)}**, "
         f"total P&L **${sum(t['pnl'] for t in combo):,.0f}**")
     add(f"- Anti-setup (momentum down while extended above the open — chasing): "
-        f"**{len(anti)}** trades, win rate **{wr(anti):.1f}%**, "
+        f"**{len(anti)}** trades, win rate **{wr_txt(anti, 1)}**, "
         f"P&L **${sum(t['pnl'] for t in anti):,.0f}**")
     add(f"- Entries in the first 15 min (momentum not yet readable): "
-        f"**{len(first15)}** trades, win rate **{wr(first15):.1f}%**, "
+        f"**{len(first15)}** trades, win rate **{wr_txt(first15, 1)}**, "
         f"P&L **${sum(t['pnl'] for t in first15):,.0f}**")
     add("")
     add("This is measured on the same month it was derived from (in-sample), so it is "
