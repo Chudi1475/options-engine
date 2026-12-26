@@ -2550,6 +2550,8 @@ class Service:
             return learn.proposals_command(args)
         if cmd == "/reload":
             return self.cmd_reload()
+        if cmd in ("/commands", "/cmds"):
+            return cards.public_commands_card(self.ADMIN_CMDS)
         if cmd in ("/help", "/start"):
             return cards.help_card()
         # bare-symbol shortcut: /spx /qcom /gold /usdjpy /eurusd ... just work.
