@@ -69,20 +69,38 @@ def primary_owner_id():
 TG_MAX_CHARS = 4000
 
 
+def _u16(text: str) -> int:
+    """Length the way Telegram counts it: UTF-16 code units. An emoji outside
+    the BMP is one Python character and two units."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _fit(text: str, limit: int) -> int:
+    """How many characters of text fit in limit UTF-16 units. Counted per
+    character, so a cut never lands inside a surrogate pair."""
+    used = 0
+    for i, ch in enumerate(text):
+        used += 2 if ord(ch) > 0xFFFF else 1
+        if used > limit:
+            return max(i, 1)
+    return len(text)
+
+
 def split_message(text: str, limit: int = TG_MAX_CHARS) -> list:
     """Break a long text into send-sized parts on the most natural boundary
     available: paragraph, then line, then sentence, then word. A single
     unbroken run longer than the limit is hard-cut. Short texts come back
     as [text] untouched."""
-    if len(text) <= limit:
+    if _u16(text) <= limit:
         return [text]
     parts, rest = [], text
-    while len(rest) > limit:
-        window = rest[:limit]
-        head_end = rest_start = limit  # fallback: hard cut mid-run
+    while _u16(rest) > limit:
+        n = _fit(rest, limit)
+        window = rest[:n]
+        head_end = rest_start = n  # fallback: hard cut mid-run
         for sep in ("\n\n", "\n", ". ", " "):
             i = window.rfind(sep)
-            if i >= limit // 2:  # a boundary isn't worth a half-empty part
+            if i >= n // 2:  # a boundary isn't worth a half-empty part
                 head_end = i + (1 if sep == ". " else 0)  # keep the period
                 rest_start = i + len(sep)
                 break
