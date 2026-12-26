@@ -246,13 +246,13 @@ _FEES = re.compile(r"\b(?:fees?|commission|comm)\s*:?\s*\$?(-?\d+(?:\.\d+)?)",
 # on disk.
 _QTY_PRICE = re.compile(
     r"(-?\d+(?:\.\d+)?)\s*(?:x|contracts?|cts?|lots?)?\s*"
-    r"(?:@|at|for|x|\*)\s*\$?(-?\d+(?:\.\d+)?)", re.I)
+    r"(?:@|at|for|x|\*)\s*\$?(-?(?:\d+(?:\.\d+)?|\.\d+))", re.I)
 # the same pair joined by a separator that can only be one. Tried first: in
 # "SPY 640 x2 @ 1.80" the x belongs to the quantity, and the loose form above
 # would read the strike as 640 contracts and the 2 as the price.
 _QTY_PRICE_STRICT = re.compile(
     r"(-?\d+(?:\.\d+)?)\s*(?:x|contracts?|cts?|lots?)?\s*"
-    r"(?:@|at|for|\*)\s*\$?(-?\d+(?:\.\d+)?)", re.I)
+    r"(?:@|at|for|\*)\s*\$?(-?(?:\d+(?:\.\d+)?|\.\d+))", re.I)
 
 # The narrow list, and it is narrow for a reason. It decides whether a message
 # is a fill report AT ALL, so every word in it has to be a statement about what
