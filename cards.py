@@ -2,6 +2,7 @@
 Written so a 6th grader can read every card. Cosmetics live here —
 no trading logic."""
 
+import re
 from datetime import date, datetime, timedelta
 
 import config
@@ -694,6 +695,7 @@ def help_card() -> str:
         "/adduser - let another person in (owner only)",
         "/users - see who has access (owner only)",
         "/test - fire a fake signal through every alert type",
+        "/commands - just the commands everyone can use (good to share)",
         "/help - this list",
         "",
         "Owner request controls:",
@@ -710,3 +712,29 @@ def help_card() -> str:
         "You can also just TALK to me. Ask anything, or send a chart "
         "screenshot / PDF / CSV and I'll read it and answer like a human.",
     ])
+
+
+def _line_commands(line: str) -> list:
+    """The commands a help line documents: every /word before its " - "."""
+    head = line.split(" - ", 1)[0]
+    return re.findall(r"/[a-z]+", head)
+
+
+def public_commands_card(admin_cmds) -> str:
+    """The commands every member can use, derived from help_card().
+
+    One source of truth: a line is kept unless a command it documents is in
+    admin_cmds (Service.ADMIN_CMDS), so a command added to /help shows up
+    here automatically, and an owner-only one never does."""
+    keep = [ln for ln in help_card().split("\n")
+            if ln.startswith("/")
+            and not any(c in admin_cmds for c in _line_commands(ln))]
+    # on this card "/help - this list" would point at the wrong list
+    keep = ["/help - the full list" if ln == "/help - this list" else ln
+            for ln in keep]
+    return "\n".join(
+        ["Commands everyone can use:"] + keep + [
+            "",
+            "You can also just TALK to me. Ask anything, or send a chart "
+            "screenshot / PDF / CSV and I'll read it and answer like a human.",
+        ])
