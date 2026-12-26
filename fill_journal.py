@@ -237,6 +237,13 @@ _TIME_MERIDIEM = re.compile(
 # and "1.35 contract" are not read as cents.
 _CENTS_AFTER = re.compile(r"\s*(?:¢|cents?\b|c(?![a-z]))", re.I)
 
+# "sold 1 of 2 @ 2.10": the number touching the separator is the position's
+# size, the one before "of" is what was traded. "1/2 @" is refused: it can
+# mean one of two contracts or half of a bigger position.
+_PART_OF = re.compile(r"(\d+)\s*(?:out\s+of|of)\s*(?:(?:my|the|our|those|these)\s+)?"
+                      r"(\d+)\s*$", re.I)
+_SLASH_QTY = re.compile(r"\d+\s*/\s*(\d+)\s*$")
+
 _FEES = re.compile(r"\b(?:fees?|commission|comm)\s*:?\s*\$?"
                    r"(-?(?:\d+(?:\.\d+)?|\.\d+))"
                    r"(\s*(?:\u00a2|cents?\b|c(?![a-z])))?",
@@ -375,6 +382,14 @@ def parse_report(text: str, on_day=None) -> dict:
         # "95c" / "95 cents" is a sub-dollar premium, not $95 a contract
         if price is not None and _CENTS_AFTER.match(body, m.end()):
             price = price / 100.0
+        # the text up to and including the quantity number
+        head = body[:m.end(1)]
+        part = _PART_OF.search(head)
+        if part:
+            qty_raw = float(part.group(1))
+        elif _SLASH_QTY.search(head):
+            qty_raw = None          # asked again below, never guessed
+            out["ambiguous_quantity"] = True
         out["quantity_raw"] = qty_raw
         out["price"] = price
         out["is_report"] = True
@@ -411,7 +426,8 @@ def parse_report(text: str, on_day=None) -> dict:
         return out
 
     if out["quantity_raw"] is None or out["price"] is None:
-        out["reason"] = "missing_quantity_or_price"
+        out["reason"] = ("ambiguous_quantity" if out.get("ambiguous_quantity")
+                         else "missing_quantity_or_price")
         return out
     if out["quantity_raw"] != int(out["quantity_raw"]):
         # Astra section 6: one contract cannot sell half. A fractional report
@@ -1052,6 +1068,11 @@ def _handle(user_ref, text, candidates, message_id, reply_message_id,
             return done(REJECTED,
                         "That quantity or price does not look right, so I did "
                         "not log it. Try it like  2 @ 1.35", reason=p["reason"])
+        if p["reason"] == "ambiguous_quantity":
+            return done(INCOMPLETE,
+                        "How many contracts was that? 1/2 could be one of "
+                        "two or half of a bigger position, so I did not "
+                        "guess. Reply like  sold 1 @ 2.10", reason=p["reason"])
         return done(INCOMPLETE,
                     "I need both the quantity and the price to log a fill. "
                     "Reply like  2 @ 1.35  and I will write it down.",
