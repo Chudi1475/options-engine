@@ -796,6 +796,20 @@ def coverage() -> dict:
     }
 
 
+def coverage_for(user_ref) -> dict:
+    """coverage(), for ONE recipient: the signals they were sent and the ones
+    they reported on. /fills is "your logged fills", so it may not show how
+    many signals someone else traded, and its "no report" count has to be
+    this person's own silences, not the group's."""
+    me = str(user_ref or "")
+    mine = {p for (p, u) in _experiences() if u == me}
+    sent = [pid for pid, s in _signals_by_position().items()
+            if me in [str(r) for r in (s.get("recipients") or [])]]
+    reported = [p for p in sent if p in mine]
+    return {"signals": len(sent), "signals_reported": len(reported),
+            "signals_unknown": len(sent) - len(reported)}
+
+
 def unknown_signals() -> list:
     """Every alerted signal nobody reported on, each with its reason.
 

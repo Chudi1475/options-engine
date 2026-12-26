@@ -2405,7 +2405,8 @@ class Service:
         business."""
         try:
             me = event_journal.recipient_ref(chat_id) if chat_id else ""
-            cov = fill_journal.coverage()
+            # this person's own denominator, not the group's (#212)
+            cov = fill_journal.coverage_for(me)
             rows = []
             for pid in sorted({r.get("position_id")
                                for r in fill_journal.fills(user_ref=me)}):
@@ -2414,8 +2415,7 @@ class Service:
                 for r in fill_journal.fills(pid, me):
                     sym = r.get("symbol") or sym
                 rows.append({"position_id": pid, "symbol": sym, "me": mine})
-            return cards.fills_card(cov, rows,
-                                    len(fill_journal.unknown_signals()))
+            return cards.fills_card(cov, rows, cov["signals_unknown"])
         except Exception as e:                                 # noqa: BLE001
             return f"I could not read the fill journal just now: {e}"
 
