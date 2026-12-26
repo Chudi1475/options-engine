@@ -2,6 +2,7 @@
 Written so a 6th grader can read every card. Cosmetics live here —
 no trading logic."""
 
+import re
 from datetime import date, datetime, timedelta
 
 import config
@@ -105,7 +106,7 @@ def entry_window_ct(cfg) -> str:
     return f"{a}-{b} CT"
 
 
-def option_line(ticker: str, mn: dict, expiry=None) -> str:
+def option_line(ticker: str, mn: dict, expiry=None, today=None) -> str:
     """One compact, scannable line for a ticker's live read, in the order:
     STOCK -> action+type (BUY CALL / BUY PUT) -> strike -> expiry -> win rate.
     `mn` is a market_tools.market_now() result; expiry is a date or None."""
@@ -129,7 +130,12 @@ def option_line(ticker: str, mn: dict, expiry=None) -> str:
     wr = setup.get("win_rate")
     wtxt = f"wins {wr:g} of 100" if wr is not None else "win rate n/a"
     flag = "✅ alert-worthy" if setup.get("would_alert") else "⚪ below the bar"
-    exp = f"  exp {expiry_str(expiry, date.today())}" if expiry else ""
+    if today is None:
+        # ET, never the container date: the cloud box runs on UTC, where the
+        # naive date is already tomorrow from about 8pm ET
+        from zoneinfo import ZoneInfo
+        today = datetime.now(ZoneInfo("America/New_York")).date()
+    exp = f"  exp {expiry_str(expiry, today)}" if expiry else ""
     return f"{disp}  {arrow} BUY {typ}  {setup['strike']:g}{exp}  · {wtxt} {flag}"
 
 
@@ -417,6 +423,10 @@ def record_line(record, ticker: str, direction: str) -> str:
     if not record:
         return (f"📒 OUR RECORD: no {name} has closed yet, so there is no rate "
                 "to quote. This is the first one I am tracking.")
+    if not record["trades"]:
+        return (f"📒 OUR RECORD: no {name} has a graded result yet, so there is "
+                f"no rate to quote. {record['ungraded']} closed without a price "
+                "ever being seen.")
     line = (f"📒 OUR RECORD: {name} has hit {record['wins']} of "
             f"{record['trades']} since {record['first_date']} "
             f"({record['win_rate']:.0f} of 100).")
@@ -637,10 +647,23 @@ def stop_card(pos, ev: dict) -> str:
     ])
 
 
+def _close_ct(day) -> str:
+    """That day's real closing bell as CT card text ('3 PM CT', '12 PM CT'),
+    from the same positions.close_t the expiry warning is timed by."""
+    try:
+        d = day if isinstance(day, date) else date.fromisoformat(str(day))
+        c = poslib.close_t(d)
+    except (TypeError, ValueError):
+        c = poslib.CLOSE_T
+    t = datetime(2000, 1, 1, c.hour, c.minute) - timedelta(hours=1)
+    return (t.strftime("%I %p" if not t.minute else "%I:%M %p").lstrip("0")
+            + " CT")
+
+
 def expiry_card(pos, ev: dict) -> str:
     return "\n".join([
         f"{_paper(pos)}⏰ CLOSE BEFORE EXPIRY",
-        f"{contract_str(pos)} expires TODAY at 3 PM CT and is still open "
+        f"{contract_str(pos)} expires TODAY at {_close_ct(pos.expiry)} and is still open "
         f"(now {ev['pct']:+.0f}%, {ev['source']}).",
         f"Close it in the next {config.EXPIRY_WARN_MINUTES} minutes. "
         "Same-day (0DTE) options can go to $0 at the bell.",
@@ -694,6 +717,7 @@ def help_card() -> str:
         "/adduser - let another person in (owner only)",
         "/users - see who has access (owner only)",
         "/test - fire a fake signal through every alert type",
+        "/commands - just the commands everyone can use (good to share)",
         "/help - this list",
         "",
         "Owner request controls:",
@@ -710,3 +734,29 @@ def help_card() -> str:
         "You can also just TALK to me. Ask anything, or send a chart "
         "screenshot / PDF / CSV and I'll read it and answer like a human.",
     ])
+
+
+def _line_commands(line: str) -> list:
+    """The commands a help line documents: every /word before its " - "."""
+    head = line.split(" - ", 1)[0]
+    return re.findall(r"/[a-z]+", head)
+
+
+def public_commands_card(admin_cmds) -> str:
+    """The commands every member can use, derived from help_card().
+
+    One source of truth: a line is kept unless a command it documents is in
+    admin_cmds (Service.ADMIN_CMDS), so a command added to /help shows up
+    here automatically, and an owner-only one never does."""
+    keep = [ln for ln in help_card().split("\n")
+            if ln.startswith("/")
+            and not any(c in admin_cmds for c in _line_commands(ln))]
+    # on this card "/help - this list" would point at the wrong list
+    keep = ["/help - the full list" if ln == "/help - this list" else ln
+            for ln in keep]
+    return "\n".join(
+        ["Commands everyone can use:"] + keep + [
+            "",
+            "You can also just TALK to me. Ask anything, or send a chart "
+            "screenshot / PDF / CSV and I'll read it and answer like a human.",
+        ])
