@@ -264,7 +264,8 @@ _BUY_WORDS = re.compile(
 # side. "got filled on my sell, 2 @ 1.80" is a sale, and a bare "filled 2 @
 # 1.80" is left to the card it replies to (step 5 of _handle).
 _SELL_WORDS = re.compile(
-    r"\b(sold|sell|closed|close|exited|exit|dumped|flat|out)\b", re.I)
+    r"\b(sold|sell|closed|close|exited|exit|dumped|flat|out|trim|trimmed|"
+    r"cashed|stopped|profit|profits|banked)\b", re.I)
 
 _CORRECTION = re.compile(
     r"\b(correction|corrections|correct|corrected|fix|fixed|actually|revise|"
