@@ -119,7 +119,7 @@ def _installed_versions():
     for line in (REPO / "requirements.txt").read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line and not line.startswith("#"):
-            names.append(re.split(r"[<>=!\[]", line, 1)[0].strip())
+            names.append(re.split(r"[<>=!\[]", line, maxsplit=1)[0].strip())
     out = {}
     for n in names:
         try:
