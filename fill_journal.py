@@ -233,7 +233,9 @@ _TIME_ZONED = re.compile(
 _TIME_MERIDIEM = re.compile(
     r"\b(\d{1,2}):([0-5]\d)(?::([0-5]\d))?\s*(am|pm)\b()", re.I)
 
-_FEES = re.compile(r"\b(?:fees?|commission|comm)\s*:?\s*\$?(-?\d+(?:\.\d+)?)",
+_FEES = re.compile(r"\b(?:fees?|commission|comm)\s*:?\s*\$?"
+                   r"(-?(?:\d+(?:\.\d+)?|\.\d+))"
+                   r"(\s*(?:\u00a2|cents?\b|c(?![a-z])))?",
                    re.I)
 
 # quantity, an optional unit word, a separator, then a price. A comma is NOT a
@@ -343,6 +345,8 @@ def parse_report(text: str, on_day=None) -> dict:
     if mf:
         try:
             out["fees"] = float(mf.group(1))
+            if mf.group(2):  # "65c": a per-contract commission in cents
+                out["fees"] = out["fees"] / 100.0
         except ValueError:
             out["fees"] = None
         body = (body[:mf.start()] + " " + body[mf.end():]).strip()
