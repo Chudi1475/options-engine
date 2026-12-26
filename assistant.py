@@ -1166,12 +1166,21 @@ def _save_turn(chat_id: str, user_text: str, reply: str):
         tmp.replace(HISTORY_FILE)
 
 
-def _load_trades() -> dict:
+def _load_trades(strict: bool = False) -> dict:
+    """Every member's logged trades. Readers get {} when the file cannot be
+    read; a writer passes strict=True and gets the error instead, because
+    publishing over a file it could not read wipes every member's ledger."""
     if TRADES_FILE.exists():
         try:
-            return json.loads(TRADES_FILE.read_text(encoding="utf-8-sig"))
-        except (json.JSONDecodeError, OSError):
+            data = json.loads(TRADES_FILE.read_text(encoding="utf-8-sig"))
+        except (json.JSONDecodeError, OSError) as e:
+            if strict:
+                raise OSError(f"{TRADES_FILE.name} could not be read ({e}); "
+                              "trade NOT logged so the existing ledger is kept")
             return {}
+        if strict and not isinstance(data, dict):
+            raise OSError(f"{TRADES_FILE.name} is not a ledger; trade NOT logged")
+        return data if isinstance(data, dict) else {}
     return {}
 
 
@@ -1190,7 +1199,7 @@ def log_trade(chat_id: str, profit_dollars: float, ticker: str = "",
     # so two members logging at once could race a plain read-modify-write and wipe
     # each other's ledger. Lock + atomic temp-replace, exactly like _save_turn.
     with _TRADES_LOCK:
-        trades = _load_trades()
+        trades = _load_trades(strict=True)
         trades.setdefault(chat_id, []).append(entry)
         tmp = TRADES_FILE.with_suffix(f".{os.getpid()}.tmp")
         tmp.write_text(json.dumps(trades, indent=1), encoding="utf-8")
