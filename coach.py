@@ -27,6 +27,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import config
+import storage_io
 
 ET = ZoneInfo("America/New_York")
 REVIEWS = config.DATA_DIR / "coach_reviews.jsonl"
@@ -86,12 +87,13 @@ def _jl_read(path) -> list:
         return []
 
 
-def _jl_append(path, obj):
-    try:
-        with path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(obj) + "\n")
-    except OSError:
-        pass
+def _jl_append(path, obj) -> bool:
+    """Append one row through storage_io (locked, safe after a torn line).
+    A failed write is said out loud instead of silently dropped."""
+    res = storage_io.append_jsonl(path, obj)
+    if not res.ok:
+        print(f"coach: {path.name} row not saved ({res.status}: {res.error})")
+    return bool(res.ok)
 
 
 def gather_dossier(session_date) -> dict:
