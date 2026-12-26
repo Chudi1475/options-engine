@@ -163,6 +163,41 @@ def _track_proposals(session_date, imperfections) -> list:
     return escalations
 
 
+def _record_lesson(session_date, entry) -> str:
+    """Write the coach's top lesson to lessons.jsonl and say what happened:
+    "saved", "proposal" (it reads as a rule change, so learn diverts it to
+    the proposal registry instead of the digest) or "failed" (the write did
+    not land). The card used to claim the lesson was in the playbook in all
+    three cases."""
+    lesson = entry["top_lesson"]
+    try:
+        import learn
+        diverted = learn._is_rule_change(lesson)
+        landed = learn._append_lesson({
+            "session": str(session_date),
+            "graded_at": entry["reviewed_at"],
+            "wins": 0, "losses": 0, "trades": [],
+            "review": f"coach: {entry['day_summary']}"[:400],
+            "lessons": [lesson],
+            "watch_tomorrow": "", "proposed_change": None})
+    except Exception as e:
+        print(f"coach: top lesson was not recorded ({str(e)[:120]})")
+        return "failed"
+    if diverted:
+        return "proposal"
+    return "saved" if landed else "failed"
+
+
+def _lesson_line(lesson, outcome) -> str:
+    """The card line for the top lesson, true to where it actually went."""
+    if outcome == "saved":
+        return f"Lesson now in the playbook: {lesson}"
+    if outcome == "proposal":
+        return ("Top lesson reads as a rule change, so it went to the "
+                f"proposals list for your approval, not the playbook: {lesson}")
+    return f"Lesson NOT saved (the lessons file write failed): {lesson}"
+
+
 def reflect(session_date) -> dict:
     """The nightly deep reflection. Returns {"summary": str} for the digest
     (empty summary when there was nothing to review or the brain is paused)."""
@@ -198,18 +233,8 @@ def reflect(session_date) -> dict:
         escalations = _track_proposals(session_date, imps)
         # the top lesson feeds the digest the chat brain reads every reply:
         # this is the loop where the bot teaches itself
-        if entry["top_lesson"]:
-            try:
-                import learn
-                learn._append_lesson({
-                    "session": str(session_date),
-                    "graded_at": entry["reviewed_at"],
-                    "wins": 0, "losses": 0, "trades": [],
-                    "review": f"coach: {entry['day_summary']}"[:400],
-                    "lessons": [entry["top_lesson"]],
-                    "watch_tomorrow": "", "proposed_change": None})
-            except Exception:
-                pass
+        lesson_outcome = (_record_lesson(session_date, entry)
+                          if entry["top_lesson"] else None)
         n_real = sum(1 for i in imps if i.get("root_cause")
                      not in (None, "none", "luck"))
         lines = []
@@ -219,7 +244,7 @@ def reflect(session_date) -> dict:
                      + (f" (top: {imps[0]['what'][:120]})"
                         if n_real and imps else ""))
         if entry["top_lesson"]:
-            lines.append(f"Lesson now in the playbook: {entry['top_lesson']}")
+            lines.append(_lesson_line(entry["top_lesson"], lesson_outcome))
         lines += escalations
         return {"summary": "\n".join(lines), "entry": entry}
     except Exception as e:
