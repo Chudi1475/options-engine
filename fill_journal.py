@@ -1102,6 +1102,9 @@ def _handle(user_ref, text, candidates, message_id, reply_message_id,
             row = _supersede(prior, quantity=p["quantity"],
                              fill_price=p["price"], fees=p["fees"],
                              executed_at_utc=p["executed_at_utc"],
+                             # the clock the corrected time was read in. None
+                             # (no time restated) keeps the prior label.
+                             executed_at_zone=p["executed_at_zone"] or None,
                              reported_at_utc=now, evidence_reference=msg_ref,
                              resolution_basis=basis, source_message_ref=msg_ref)
             return done(REVISION,
