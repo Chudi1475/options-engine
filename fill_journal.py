@@ -241,7 +241,7 @@ _FEES = re.compile(r"\b(?:fees?|commission|comm)\s*:?\s*\$?(-?\d+(?:\.\d+)?)",
 # and the contract count as a price, and the row would look perfectly ordinary
 # on disk.
 _QTY_PRICE = re.compile(
-    r"(-?\d+(?:\.\d+)?)\s*(?:x|contracts?|cts?|lots?)?\s*"
+    r"(-?\d+(?:\.\d+)?)\s*(?:more\s+)?(?:x|contracts?|cts?|lots?)?\s*"
     r"(?:@|at|for|x|\*)\s*\$?(-?\d+(?:\.\d+)?)", re.I)
 
 # The narrow list, and it is narrow for a reason. It decides whether a message
