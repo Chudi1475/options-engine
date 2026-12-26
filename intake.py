@@ -31,7 +31,6 @@ Requests live in state.json under 'requests'; the allowlist under
 'request_allow'. Everything is ET-dated to match the rest of the bot.
 """
 
-import json
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -192,7 +191,9 @@ def add_request(chat_id, who: str, text: str, bucket: str,
         holder["entry"] = entry
         return q
 
-    config.state_update(Q_KEY, _mut, [])
+    if not config.state_update(Q_KEY, _mut, []) or "entry" not in holder:
+        raise RuntimeError("request NOT saved: the bot's state file could not "
+                           "be written right now, ask again in a minute")
     entry = holder["entry"]
 
     # instant ping only for the stuff that actually needs a decision, and never
@@ -216,7 +217,9 @@ def find(req_id: int):
 
 
 def set_status(req_id: int, status: str, note: str = ""):
-    """Atomically move one request to a new status. Returns (entry, ok)."""
+    """Atomically move one request to a new status. Returns (entry, ok):
+    ok is True when it moved, False when there is no such id, and None when
+    the state file could not be written, so nothing changed."""
     if status not in ("open", "approved", "rejected", "done"):
         return None, False
     holder = {"entry": None, "ok": False}
@@ -233,7 +236,8 @@ def set_status(req_id: int, status: str, note: str = ""):
                 break
         return q
 
-    config.state_update(Q_KEY, _mut, [])
+    if not config.state_update(Q_KEY, _mut, []):
+        return None, None
     return holder["entry"], holder["ok"]
 
 
