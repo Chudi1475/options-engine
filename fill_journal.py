@@ -243,6 +243,12 @@ _FEES = re.compile(r"\b(?:fees?|commission|comm)\s*:?\s*\$?(-?\d+(?:\.\d+)?)",
 _QTY_PRICE = re.compile(
     r"(-?\d+(?:\.\d+)?)\s*(?:x|contracts?|cts?|lots?)?\s*"
     r"(?:@|at|for|x|\*)\s*\$?(-?\d+(?:\.\d+)?)", re.I)
+# the same pair joined by a separator that can only be one. Tried first: in
+# "SPY 640 x2 @ 1.80" the x belongs to the quantity, and the loose form above
+# would read the strike as 640 contracts and the 2 as the price.
+_QTY_PRICE_STRICT = re.compile(
+    r"(-?\d+(?:\.\d+)?)\s*(?:x|contracts?|cts?|lots?)?\s*"
+    r"(?:@|at|for|\*)\s*\$?(-?\d+(?:\.\d+)?)", re.I)
 
 # The narrow list, and it is narrow for a reason. It decides whether a message
 # is a fill report AT ALL, so every word in it has to be a statement about what
@@ -347,7 +353,7 @@ def parse_report(text: str, on_day=None) -> dict:
             out["fees"] = None
         body = (body[:mf.start()] + " " + body[mf.end():]).strip()
 
-    m = _QTY_PRICE.search(body)
+    m = _QTY_PRICE_STRICT.search(body) or _QTY_PRICE.search(body)
     if m:
         try:
             qty_raw = float(m.group(1))
