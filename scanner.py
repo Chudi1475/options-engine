@@ -2624,7 +2624,6 @@ class Service:
         The Service's own cfg/allow-list are threaded through so the read and
         the scanner can never disagree about what is watched or gated."""
         import market_tools
-        from backtest import expiry_for
         now = et_now()
         wl = list(self.cfg.watchlist)
         if arg.strip():
