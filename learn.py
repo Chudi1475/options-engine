@@ -224,7 +224,15 @@ def review_history(max_new: int = 25) -> int:
                  "reviewed_at": et_now().strftime("%Y-%m-%d %H:%M:%S %Z")}
         entry["revision"] = 1
         entry["payload_hash"] = _payload_hash(entry)
-        storage_io.append_jsonl(REVIEWS_FILE, entry)
+        saved = storage_io.append_jsonl(REVIEWS_FILE, entry)
+        if not saved.ok:
+            # the review row is what marks this trade done (_reviewed_ids).
+            # Without it the trade comes back tomorrow, so writing its lesson
+            # now would put a second copy in the digest on the retry.
+            print(f"learn: review for {p.id} NOT saved to {REVIEWS_FILE.name}: "
+                  f"{saved.status} {saved.error or ''}".rstrip()
+                  + "; lesson held until it is")
+            continue
         # a real lesson from a deep review feeds the same digest the brain
         # reads, so it carries its provenance: which trade it came from, how
         # much weight it has earned, and which review revision produced it.
