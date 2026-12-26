@@ -47,6 +47,37 @@ TP_HALF_PCT = _f("TP_HALF_PCT", 25.0)        # sell HALF when option is +25% ove
 # list, the health text and the boot log can never disagree about it.
 VERSION_NAME = "Sniper 2.0"
 
+
+def installed_versions(requirements=None) -> dict:
+    """{package: installed version} for every line of requirements.txt, read
+    from THIS interpreter (issue #61). The manifest records the machine that
+    built it; this is what is actually running. Never raises."""
+    import re
+    from importlib import metadata
+    path = requirements or (REPO_DIR / "requirements.txt")
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    out = {}
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name = re.split(r"[<>=!\[;\s]", line, maxsplit=1)[0].strip()
+        try:
+            out[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            out[name] = "not installed"
+    return out
+
+
+def versions_line() -> str:
+    """One startup log line: the dependency versions this process runs on."""
+    v = installed_versions()
+    return "Running on: " + (", ".join(f"{k} {v[k]}" for k in sorted(v))
+                             or "requirements.txt unreadable")
+
 DEFAULT_STOP_PCT = -50.0                     # owner decision, issue #3. Kept equal
                                              # to the literal on the next line,
                                              # which is what release_manifest
