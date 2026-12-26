@@ -935,9 +935,12 @@ def _zone_words(row) -> str:
     zone = (row or {}).get("executed_at_zone") or "ET assumed"
     word = zone.split()[0].upper()
     tz = _ZONES.get(word.lower(), ET)
-    tail = " (assumed, say  9:47 ct  if you meant Central)" \
-        if "assumed" in zone.lower() else ""
-    return f"{at.astimezone(tz):%H:%M} {word}{tail}"
+    local = at.astimezone(tz)
+    # the hint echoes the time that was read: a member who copies it as
+    # written must get their own fill time back, in Central
+    tail = (f" (assumed, say  {local.hour}:{local.minute:02d} ct  if you "
+            "meant Central)") if "assumed" in zone.lower() else ""
+    return f"{local:%H:%M} {word}{tail}"
 
 
 def handle_message(user_ref, text, candidates=None, message_id=None,
