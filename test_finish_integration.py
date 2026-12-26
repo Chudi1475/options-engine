@@ -2,8 +2,8 @@
 import os,tempfile
 os.environ['BOT_TEST_MODE']='1'
 os.environ['DATA_DIR']=tempfile.mkdtemp(prefix='kelbot_finish_')
-import unittest,json,threading,time
-from datetime import datetime,timezone
+import unittest,time
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 import config,trade_recorder as tr,fill_journal as fj,quotes,scanner,event_journal as ej
@@ -103,7 +103,6 @@ class FinishTests(unittest.TestCase):
   event={'event_end':stamp(1)};row=q(0,.24,.25);row.update(expiry_date='2026-09-11',last_trading_at_utc=stamp(5),multiplier=-100,tick_size=.01)
   self.assertTrue(all(not x['feasible'] for x in cw.budget_cases(row,event,stamp(),0)))
  def test_watch_delivery_resolves_owner_not_broadcast_index(self):
-  from types import SimpleNamespace
   service=scanner.Service.__new__(scanner.Service);service.dry=False
   intent=ej.Intent(journal_id='fixture',kind='catalyst_watch',text='Watch only',recipients=[{'recipient_index':0,'recipient_ref':ej.recipient_ref('owner')}])
   with patch.object(scanner.telegram,'owner_ids',return_value=['owner']),patch.object(scanner.telegram,'send_to_detailed',return_value={'status':'confirmed','message_id':1}) as send,patch.object(scanner.telegram,'send_detailed') as broadcast,patch.object(ej,'record_attempt'),patch.object(ej,'record_result'),patch.object(scanner,'log_alert'):

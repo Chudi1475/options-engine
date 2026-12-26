@@ -2072,7 +2072,7 @@ import os
 from scanner import Service
 
 
-class _Resp:
+class _TgResp:
     def __init__(self, status, body):
         self.status_code = status
         self._body = body
@@ -2116,7 +2116,7 @@ try:
     os.environ["OWNER_CHAT_ID"] = "111"
 
     # a 409 poll yields no items but raises the flag
-    sess.resp = _Resp(409, _CONFLICT_BODY)
+    sess.resp = _TgResp(409, _CONFLICT_BODY)
     items, max_id = telegram.get_messages()
     check("409: poll returns no items and keeps the offset",
           items == [] and max_id == 0)
@@ -2127,7 +2127,7 @@ try:
           telegram.poll_conflict() is None)
 
     # a clean poll parses normally and leaves no flag
-    sess.resp = _Resp(200, {"ok": True, "result": [
+    sess.resp = _TgResp(200, {"ok": True, "result": [
         {"update_id": 7, "message": {"chat": {"id": 111}, "text": "/status"}}]})
     items, max_id = telegram.get_messages()
     check("409: clean poll still parses messages",
@@ -2148,7 +2148,7 @@ try:
     # ops=False in the stub mirrors the real signature; _hb_owner passes
     # ops=True so an owner DM survives a single-instance stand-down
     telegram.send_to = lambda cid, text, ops=False: dm.append((str(cid), text)) or None
-    sess.resp = _Resp(409, _CONFLICT_BODY)
+    sess.resp = _TgResp(409, _CONFLICT_BODY)
     svc.handle_commands()
     # "another consumer", not "another copy": a 409 proves competing requests
     # and says nothing about where they come from, or whether the other end is

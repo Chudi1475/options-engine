@@ -37,13 +37,12 @@ _bot_test_os.environ["BOT_TEST_MODE"] = "1"  # telegram.test_mode()
 # because assistant/scanner DM the owner on the billing paths.
 
 import ast
-import json
 import pathlib
 import re
 import sys
 import tempfile
 import time as time_mod
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timezone
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
