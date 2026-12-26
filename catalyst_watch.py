@@ -16,9 +16,14 @@ def ledger_path():
     directory=config.DATA_DIR/'catalyst_data'
     directory.mkdir(parents=True,exist_ok=True)
     return directory/'watches.jsonl'
+def _read_result():
+    return storage_io.read_jsonl(ledger_path())
 def read():
-    try:return [json.loads(s) for s in ledger_path().read_text().splitlines() if s.strip()]
-    except FileNotFoundError:return []
+    # Through storage_io like every other JSONL store: a line a writer cut off
+    # is dropped and reported as corrupt, instead of raising on every read and
+    # every later record() until someone edits the file by hand.
+    res=_read_result()
+    return [r for r in (res.value or []) if isinstance(r,dict)]
 
 def record(event,now=None):
     now=timestamp(now or datetime.now(timezone.utc));e=dict(event)
@@ -124,8 +129,15 @@ def discover_events(symbols=None, now=None):
 
 
 def refresh_from_result(result):
-    rows=[record(e) for e in result.get('events',[])]
-    status={'checked_at':result.get('checked_at'),'events_received':len(rows),'errors':result.get('errors',[]),'entries_enabled':False}
+    # One event at a time: an event record() refuses (an RSS item with no
+    # title has no thesis) is reported in the status and the rest still land.
+    # Lock and write failures (OSError) still raise; the ledger is the problem.
+    rows=[];errors=list(result.get('errors',[]))
+    for e in result.get('events',[]):
+        try:rows.append(record(e))
+        except ValueError as exc:
+            errors.append({'symbol':e.get('symbol'),'source':'record','source_url':e.get('source_url'),'error':str(exc)})
+    status={'checked_at':result.get('checked_at'),'events_received':len(rows),'errors':errors,'entries_enabled':False}
     outcome=storage_io.write_json(ledger_path().parent/'refresh_status.json',status)
     if not outcome.ok:raise OSError('catalyst refresh status not saved')
     return status
@@ -158,6 +170,7 @@ def summary_text():
     lines=[f"Catalyst watches: {data['watches']}. Entry alerts are disabled.",
            f"Last collection: {status.get('checked_at') or 'not collected'}. Source errors: {len(status.get('errors',[]))}."]
     for e in notice_events():lines.append(f"{e['symbol']}: {e['thesis'][:160]} | {e['event_start']}")
+    if _read_result().status in ('corrupt','unreadable'):lines.append("Part of the watch ledger could not be read, so this list may be incomplete.")
     if not data['watches']:lines.append("No evidence has been collected. This does not mean no events exist.")
     return '\n'.join(lines)
 
