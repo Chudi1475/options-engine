@@ -3042,15 +3042,18 @@ try:
           _rows[0]["status"] == "approved"
           and _rows[0]["note"] == "run it next round", f"got {_rows}")
     txt = learn.proposals_command("")
-    check("proposals: a decided one leaves the pending list",
-          "1. Widen the entry window to 10:45" in txt
+    check("proposals: a decided one leaves the pending list, numbers stay",
+          "2. Widen the entry window to 10:45" in txt
           and "Lower the stop" not in txt.split("DECIDED:")[0]
           and "approved" in txt, f"got {txt!r}")
 
-    reply = learn.proposals_command("no 1")
+    reply = learn.proposals_command("no 2")
     check("proposals: reject stops the nagging",
           "Rejected" in reply
           and learn.proposals_list()[1]["status"] == "rejected")
+    check("proposals: deciding a decided number changes nothing",
+          "already approved" in learn.proposals_command("no 1")
+          and learn.proposals_list()[0]["status"] == "approved")
     check("proposals: bad index is a gentle note",
           "No pending proposal" in learn.proposals_command("ok 9"))
     check("proposals: junk args get usage",

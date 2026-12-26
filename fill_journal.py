@@ -243,6 +243,12 @@ _FEES = re.compile(r"\b(?:fees?|commission|comm)\s*:?\s*\$?(-?\d+(?:\.\d+)?)",
 _QTY_PRICE = re.compile(
     r"(-?\d+(?:\.\d+)?)\s*(?:x|contracts?|cts?|lots?)?\s*"
     r"(?:@|at|for|x|\*)\s*\$?(-?\d+(?:\.\d+)?)", re.I)
+# the same pair joined by a separator that can only be one. Tried first: in
+# "SPY 640 x2 @ 1.80" the x belongs to the quantity, and the loose form above
+# would read the strike as 640 contracts and the 2 as the price.
+_QTY_PRICE_STRICT = re.compile(
+    r"(-?\d+(?:\.\d+)?)\s*(?:x|contracts?|cts?|lots?)?\s*"
+    r"(?:@|at|for|\*)\s*\$?(-?\d+(?:\.\d+)?)", re.I)
 
 # The narrow list, and it is narrow for a reason. It decides whether a message
 # is a fill report AT ALL, so every word in it has to be a statement about what
@@ -252,10 +258,14 @@ _QTY_PRICE = re.compile(
 _REPORT_VERB = re.compile(r"\b(bought|sold|filled)\b", re.I)
 
 _BUY_WORDS = re.compile(
-    r"\b(bought|buy|filled|fill|opened|open|long|entry|entered|add|added|"
+    r"\b(bought|buy|opened|open|long|entry|entered|add|added|"
     r"averaged)\b", re.I)
+# "filled" and "fill" are not here: they say an order executed, not which
+# side. "got filled on my sell, 2 @ 1.80" is a sale, and a bare "filled 2 @
+# 1.80" is left to the card it replies to (step 5 of _handle).
 _SELL_WORDS = re.compile(
-    r"\b(sold|sell|closed|close|exited|exit|dumped|flat|out)\b", re.I)
+    r"\b(sold|sell|closed|close|exited|exit|dumped|flat|out|trim|trimmed|"
+    r"cashed|stopped|profit|profits|banked)\b", re.I)
 
 _CORRECTION = re.compile(
     r"\b(correction|corrections|correct|corrected|fix|fixed|actually|revise|"
@@ -347,7 +357,7 @@ def parse_report(text: str, on_day=None) -> dict:
             out["fees"] = None
         body = (body[:mf.start()] + " " + body[mf.end():]).strip()
 
-    m = _QTY_PRICE.search(body)
+    m = _QTY_PRICE_STRICT.search(body) or _QTY_PRICE.search(body)
     if m:
         try:
             qty_raw = float(m.group(1))
@@ -362,7 +372,20 @@ def parse_report(text: str, on_day=None) -> dict:
     b = _BUY_WORDS.search(body)
     s = _SELL_WORDS.search(body)
     if b and s:
-        out["action"] = BUY if b.start() < s.start() else SELL
+        # both kinds of word: the verb that governs the quantity@price is the
+        # one right before it. "still have 1 open, sold 2 @ 1.80" is a sale;
+        # reading the FIRST verb made it a buy. With no verb before the match,
+        # keep the old first-word rule.
+        before = m.start() if m else None
+        near = None
+        if before is not None:
+            verbs = [(v.start(), BUY) for v in _BUY_WORDS.finditer(body)
+                     if v.start() < before]
+            verbs += [(v.start(), SELL) for v in _SELL_WORDS.finditer(body)
+                      if v.start() < before]
+            if verbs:
+                near = max(verbs)[1]
+        out["action"] = near or (BUY if b.start() < s.start() else SELL)
     elif b:
         out["action"] = BUY
     elif s:
