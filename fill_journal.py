@@ -252,8 +252,11 @@ _QTY_PRICE = re.compile(
 _REPORT_VERB = re.compile(r"\b(bought|sold|filled)\b", re.I)
 
 _BUY_WORDS = re.compile(
-    r"\b(bought|buy|filled|fill|opened|open|long|entry|entered|add|added|"
+    r"\b(bought|buy|opened|open|long|entry|entered|add|added|"
     r"averaged)\b", re.I)
+# "filled" and "fill" are not here: they say an order executed, not which
+# side. "got filled on my sell, 2 @ 1.80" is a sale, and a bare "filled 2 @
+# 1.80" is left to the card it replies to (step 5 of _handle).
 _SELL_WORDS = re.compile(
     r"\b(sold|sell|closed|close|exited|exit|dumped|flat|out)\b", re.I)
 
