@@ -2,6 +2,7 @@
 
 import os
 from datetime import datetime, time, timedelta
+from time import monotonic as _monotonic
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -9,6 +10,23 @@ import requests
 import yfinance as yf
 
 ET = ZoneInfo("America/New_York")
+
+# Issue #53: latest_price runs every poll, so a stuck Alpaca failure is logged
+# once per (symbol, error type) per window instead of never or every 15s.
+FALLBACK_LOG_EVERY_S = 15 * 60
+_FALLBACK_LOGGED = {}
+_clock = _monotonic
+
+
+def _note_fallback(yf_symbol: str, err: Exception) -> None:
+    key = (yf_symbol, type(err).__name__)
+    now_s = _clock()
+    last = _FALLBACK_LOGGED.get(key)
+    if last is not None and now_s - last < FALLBACK_LOG_EVERY_S:
+        return
+    _FALLBACK_LOGGED[key] = now_s
+    print(f"alpaca latest_price failed for {yf_symbol}, using yfinance "
+          f"(may be delayed): {type(err).__name__}: {err}")
 ALPACA_DATA = "https://data.alpaca.markets"
 
 
@@ -143,6 +161,6 @@ class DataFeed:
         if self.alpaca and not yf_symbol.startswith("^") and not is_weekend:
             try:
                 return self.alpaca.latest_price(yf_symbol)
-            except Exception:
-                pass
+            except Exception as e:
+                _note_fallback(yf_symbol, e)
         return yf_latest_price(yf_symbol)
