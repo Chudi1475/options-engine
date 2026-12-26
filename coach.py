@@ -150,12 +150,17 @@ def _track_proposals(session_date, imperfections) -> list:
         prior = by_key.get(key, [])
         if any(p.get("date") == day for p in prior):
             continue  # one sighting per day
-        _jl_append(PROPOSALS, {
+        row = {
             "date": day, "key": key, "proposal": imp["proposal"],
             "root_cause": imp.get("root_cause"),
             "hindsight_risk": imp.get("hindsight_risk"),
-            "sightings": len(prior) + 1})
-        if len(prior) + 1 == ESCALATE_AT:
+            "sightings": len(prior) + 1}
+        sightings = row["sightings"]
+        _jl_append(PROPOSALS, row)
+        # seen now, so a second imperfection with this key tonight is the
+        # same day's sighting and is skipped by the guard above
+        by_key.setdefault(key, []).append(row)
+        if sightings == ESCALATE_AT:
             escalations.append(
                 f"'{imp['proposal']}' has now come up on {ESCALATE_AT} "
                 "different days. That is a pattern, not hindsight. Worth a "
