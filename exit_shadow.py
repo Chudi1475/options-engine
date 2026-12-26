@@ -92,8 +92,11 @@ def eligible(p):
 def score(positions, paths):
     """Per-rule results on the trades that have a recorded path."""
     from positions import stop_level
-    rules = {"now": ("bot plan today (half at +25, rest on 40 pt drop)",
-                     *current_rule())}
+    arm, give, frac = current_rule()
+    # the label reads the same settings the simulation runs on, so it can
+    # never describe one rule while the numbers come from another
+    rules = {"now": (f"bot plan today (half at +{arm:g}, rest on {give:g} pt "
+                     "drop)", arm, give, frac)}
     rules.update(CANDIDATES)
     res = {k: [] for k in rules}
     used = []
