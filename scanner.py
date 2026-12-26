@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import sys
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -62,6 +63,8 @@ from data_feed import DataFeed
 from positions import Position, PositionBook
 from strategy import Setup, StrategyConfig, detect_setup
 
+# a Telegram chat id: an integer, negative for groups and channels
+CHAT_ID_RE = re.compile(r"-?\d{1,20}")
 ET = ZoneInfo("America/New_York")
 CT = ZoneInfo("America/Chicago")  # display timezone ONLY — logic stays ET
 # built-in ticker -> Yahoo symbol map, kept as the FALLBACK for open
@@ -237,8 +240,12 @@ def keep_awake(on: bool):
 def log_alert(text: str, sent_errors):
     stamp = et_now().strftime("%Y-%m-%d %H:%M:%S %Z")
     status = "SENT" if not sent_errors else f"ERRORS: {sent_errors}"
-    with config.ALERTS_LOG.open("a", encoding="utf-8") as f:
-        f.write(f"--- {stamp} [{status}]\n{text}\n\n")
+    # Never raises: callers write the retry queue and the per recipient
+    # delivery records AFTER this line, and a full disk must not skip them.
+    res = storage_io.append_text(config.ALERTS_LOG,
+                                 f"--- {stamp} [{status}]\n{text}\n\n")
+    if not res.ok:
+        print(f"alerts.log line not saved ({res.status}: {res.error})")
 
 
 def record_alert(setup, now: datetime, stats):
@@ -249,8 +256,20 @@ def record_alert(setup, now: datetime, stats):
         "strike": setup.strike, "spot": setup.spot, "mom_pct": setup.mom_pct,
         "win_rate": stats.get("win_rate") if stats else None,
     }
-    with config.ALERTS_JSONL.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(rec) + "\n")
+    # Through storage_io like every other store on the entry path: a failed
+    # write here must not raise between book.add and the entry card.
+    res = storage_io.append_jsonl(config.ALERTS_JSONL, rec)
+    if not res.ok:
+        print(f"legacy alert log row not saved ({res.status}: {res.error}); "
+              "the entry card still goes out")
+
+
+def _closure_day(key):
+    """The date an extra-closure key names, or None if it names none."""
+    try:
+        return date.fromisoformat(str(key))
+    except ValueError:
+        return None
 
 
 PENDING_CAP = 50
@@ -456,8 +475,10 @@ class Service:
                         result = telegram.send_to_detailed(cid, body, start_part=start_parts.get(delivery.recipient_index,0))
                     results.append(dict(result, recipient_index=delivery.recipient_index))
             else:
-                results = telegram.send_detailed(body, only_indices=wanted,
-                                                 start_parts=start_parts)
+                results = telegram.send_detailed(
+                    body, only_indices=wanted, start_parts=start_parts,
+                    refs={d.recipient_index: d.recipient_ref
+                          for d in intent.deliveries()})
         except RuntimeError as e:      # e.g. no chat IDs configured
             print(f"journaled send failed ({e})")
             results = []
@@ -850,7 +871,12 @@ class Service:
         Stores only the current key, so old days/weeks self-prune."""
         rec = config.state_get(f"{job}_tries", {})
         n = (rec.get(key, 0) if isinstance(rec, dict) else 0) + 1
-        config.state_set(f"{job}_tries", {key: n})
+        if not config.state_set(f"{job}_tries", {key: n}):
+            # an attempt that is not on disk is not counted, and a send it
+            # guards would be uncapped. None tells the caller to skip the pass.
+            print(f"{job}: attempt {n} for {key} could not be recorded; "
+                  "skipping this pass rather than sending uncounted")
+            return None
         return n
 
     @staticmethod
@@ -1857,6 +1883,20 @@ class Service:
         except Exception:
             return ""
 
+    @staticmethod
+    def report_drift_lines() -> list:
+        """strategy_spec's drift check, for the owner's eyes: where a report's
+        declared rules disagree with what runs live, every stat quoted from it
+        describes a bracket the bot no longer trades. The check existed but
+        only its command line ever ran it. Never raises."""
+        try:
+            warns = strategy_spec.get().drift_warnings()
+        except Exception as e:                                  # noqa: BLE001
+            return [f"Report drift: cannot be checked ({e})"]
+        if not warns:
+            return ["Report drift: none, the reports match the live rules"]
+        return [f"⚠️ Report drift: {w}" for w in warns]
+
     def health_text(self) -> str:
         """/health: on-demand snapshot for the owner."""
         now = et_now()
@@ -1887,6 +1927,7 @@ class Service:
             config.api_usage_line(),
         ]
         lines += self.live_gate_lines()
+        lines += self.report_drift_lines()
         # the durable event picture. unknown deliveries and orphans are the two
         # things nothing else in this text would ever show, and an unknown
         # delivery in particular is a card that may or may not have arrived, so
@@ -2168,6 +2209,13 @@ class Service:
         # restart. Past the cap, adopt the mark without sending again.
         if not self.dry:
             n = self._job_attempt("morning", str(today))
+            if n is None:
+                # let the next pass try again: both in-process marks were
+                # set above on the assumption that this pass would send
+                self.morning_sent_for = None
+                if premarket:
+                    self.premarket_sent_for = None
+                return
             if n > self.MAX_JOB_ATTEMPTS:
                 config.state_set("morning_sent", str(today))
                 print(f"morning card already attempted {n - 1} times today "
@@ -2508,14 +2556,13 @@ class Service:
                 lines.append(f"  {c}" + ("  (owner)" if c in owners else "  (added)"))
             return "\n".join(lines)
         if cmd == "/setaccount":
-            raw = args.replace(",", "").replace("$", "").strip()
-            try:
-                val = float(raw)
-                if val <= 0:
-                    raise ValueError
-            except ValueError:
+            val = config.parse_account(args)
+            if val is None or val <= 0:
                 return "Usage: /setaccount 25000  (your account size in dollars)"
-            config.state_set("account_value", val)
+            if not config.state_set("account_value", val):
+                return ("Couldn't save that: the state file is busy or "
+                        "unreadable right now. The account size is unchanged, "
+                        "try /setaccount again in a minute.")
             alloc = config.suggested_alloc_pct(config.RISK_PER_TRADE_PCT)
             return (f"Account set: ${val:,.0f}.\n"
                     f"Full-size suggestion ≈ ${val * alloc / 100:,.0f} per trade "
@@ -2528,8 +2575,12 @@ class Service:
             if mode not in ("green", "yellow", "red"):
                 return "Usage: /risk green|yellow|red [reason]"
             reason = parts[1] if len(parts) > 1 else "manual override"
-            config.state_set("risk_override", {
-                "date": str(et_now().date()), "mode": mode, "reason": reason})
+            if not config.state_set("risk_override", {
+                    "date": str(et_now().date()), "mode": mode,
+                    "reason": reason}):
+                return ("Couldn't save that: the state file is busy or "
+                        "unreadable right now. Risk mode is NOT changed, "
+                        f"try /risk {mode} again in a minute.")
             effect = {"green": "standard rules",
                       "yellow": "warning banner on every card",
                       "red": "sizes HALVED + high-risk warning"}[mode]
@@ -2581,6 +2632,8 @@ class Service:
             return learn.proposals_command(args)
         if cmd == "/reload":
             return self.cmd_reload()
+        if cmd in ("/commands", "/cmds"):
+            return cards.public_commands_card(self.ADMIN_CMDS)
         if cmd in ("/help", "/start"):
             return cards.help_card()
         # bare-symbol shortcut: /spx /qcom /gold /usdjpy /eurusd ... just work.
@@ -2597,6 +2650,17 @@ class Service:
                     return cards.macro_line(r)  # stay silent on a failed fetch
         return None  # silently ignore unknown commands
 
+    def _allow_note(self, key: str, per: dict) -> str:
+        """One allow-list entry for /reload, marked when it structurally
+        cannot alert: scan_entries only walks the watchlist, and gate_stats
+        refuses a setup with no backtest stats."""
+        ticker = key.split(":", 1)[0]
+        if ticker not in self.cfg.watchlist:
+            return f"{key} ({ticker} isn't on the watchlist, cannot alert)"
+        if key not in per:
+            return f"{key} (no backtest stats yet, cannot alert)"
+        return key
+
     def cmd_reload(self):
         """Owner: re-read the backtest reports and live_params.json right
         now instead of waiting for the overnight date flip, and reply with
@@ -2609,9 +2673,8 @@ class Service:
         # alert (gate_stats refuses without real numbers) — say so here
         # instead of letting the owner wait weeks for a silent no-op
         per = (self.backtest_old or {}).get("per_setup", {})
-        allow = ", ".join(
-            k if k in per else f"{k} (no backtest stats yet, cannot alert)"
-            for k in sorted(self.ALLOWED_SETUPS))
+        allow = ", ".join(self._allow_note(k, per)
+                          for k in sorted(self.ALLOWED_SETUPS))
         return "\n".join([
             "Reloaded. Live settings now:",
             f"Backtest stats: {stats}",
@@ -2807,7 +2870,17 @@ class Service:
         note = parts[1].strip() if len(parts) > 1 else ""
         status = {"/approve": "approved", "/reject": "rejected",
                   "/done": "done"}[cmd]
+        current = intake.find(rid)
+        if current is not None and current.get("status") == status:
+            # a double tap or a retried command: the asker already has this
+            # exact update, so a second copy would only read like a glitch
+            who = current.get("who")
+            told = f"{who} was told then." if who else "They were told then."
+            return f"#{rid} is already {status}. {told}"
         entry, ok = intake.set_status(rid, status, note)
+        if ok is None:
+            return (f"Couldn't save that: the state file is busy or unreadable "
+                    f"right now. #{rid} is unchanged, try again in a minute.")
         if not ok:
             return f"No request #{rid}. Use /requests to see open ones."
         notified = intake.notify_asker(entry, status, note)
@@ -2839,11 +2912,20 @@ class Service:
             day = date.fromisoformat(raw)
         except ValueError:
             return f"'{raw}' is not a date. Use YYYY-MM-DD, like 2026-10-29."
+        # fromisoformat also takes 20261029 and 2026-W44-4 (Python 3.11+), so
+        # the key is always the canonical day, never the text that was typed.
+        # Otherwise /open 2026-10-29 cannot find a day closed as 20261029.
+        key = day.isoformat()
         if cmd == "/open":
-            if raw not in stored:
+            same_day = [k for k in stored if _closure_day(k) == day]
+            if not same_day:
                 return f"{day} was not on the extra-closure list."
-            stored.pop(raw)
-            config.state_set("extra_closures", stored)
+            for k in same_day:   # also clears an entry saved under the old
+                stored.pop(k)    # raw-text key
+            if not config.state_set("extra_closures", stored):
+                return (f"Couldn't save that: the state file is busy or "
+                        f"unreadable right now. {day} is still marked closed, "
+                        f"try /open {key} again in a minute.")
             self.load_extra_closures()
             return (f"{day} is back to a normal session."
                     if market_calendar.is_trading_day(day)
@@ -2852,15 +2934,21 @@ class Service:
         if day.weekday() >= 5:
             return f"{day} is a {day:%A}. The market is already shut."
         built_in = market_calendar.holiday_name(day)
-        if built_in and raw not in stored:
+        already = [k for k in stored if _closure_day(k) == day]
+        if built_in and not already:
             return f"{day} is already a known holiday ({built_in})."
-        stored[raw] = (parts[1].strip() if len(parts) > 1
+        for k in already:        # re-marking a day replaces its reason
+            stored.pop(k)
+        stored[key] = (parts[1].strip() if len(parts) > 1
                        else "unscheduled market closure")
-        config.state_set("extra_closures", stored)
+        if not config.state_set("extra_closures", stored):
+            return (f"Couldn't save that: the state file is busy or unreadable "
+                    f"right now. {day} is NOT marked closed yet, try /closed "
+                    f"{raw} again in a minute.")
         self.load_extra_closures()
-        return (f"Marked {day:%a %b} {day.day} closed: {stored[raw]}.\n"
+        return (f"Marked {day:%a %b} {day.day} closed: {stored[key]}.\n"
                 "No setups, no sniper tickets and no recap that day. "
-                f"Undo with /open {raw}")
+                f"Undo with /open {key}")
 
     PROBE_PENDING_TEXT = ("Checking the API right now. One token, and nothing "
                           "about a trade waits on it. I will text the verdict "
@@ -2961,11 +3049,21 @@ class Service:
             return ("Nobody's waiting to be added. Have them message the bot "
                     "first, then I'll text you their ID, or use "
                     "/adduser <their chat id>.")
+        # a Telegram chat id is an integer (negative for groups). Anything else
+        # would sit in every broadcast, fail every send, and turn each alert
+        # into "(retry)" duplicates for everyone else via pending_sends.
+        if not CHAT_ID_RE.fullmatch(target):
+            return (f"{target!r} isn't a chat ID. A chat ID is a number, like "
+                    "123456789. Have them message the bot and I'll text you "
+                    "theirs, then /adduser <that number>.")
         extra = [str(x) for x in config.state_get("extra_chat_ids", [])]
         if target in extra or target in telegram.owner_ids():
             return f"{target} already has access."
         extra.append(target)
-        config.state_set("extra_chat_ids", extra)
+        if not config.state_set("extra_chat_ids", extra):
+            return (f"Couldn't save that: the state file is busy or unreadable "
+                    f"right now. {target} was NOT added and was not texted. "
+                    f"Try /adduser {target} again in a minute.")
         name = pending.pop(target, "your partner")
         config.state_set("pending_chats", pending)
         telegram.send_to(target,
@@ -2986,7 +3084,10 @@ class Service:
         if target not in extra:
             return f"{target} isn't on the added list."
         extra.remove(target)
-        config.state_set("extra_chat_ids", extra)
+        if not config.state_set("extra_chat_ids", extra):
+            return (f"Couldn't save that: the state file is busy or unreadable "
+                    f"right now. {target} STILL has access and still gets "
+                    f"alerts. Try /removeuser {target} again in a minute.")
         return f"Removed {target}. They won't get alerts anymore."
 
     def status_text(self) -> str:
@@ -3018,11 +3119,11 @@ class Service:
         if open_pos:
             lines.append("Open positions:")
             for p in open_pos:
-                pct = p.last_mark_pct if p.last_mark_pct is not None else 0.0
                 # each trade's own stop: an open row can carry a stop from
                 # before the live setting moved, and /status is also what the
                 # chat brain reads as the bot's state
-                lines.append(f"  {cards.contract_str(p)}: {pct:+.1f}% "
+                lines.append(f"  {cards.contract_str(p)}: "
+                             f"{poslib.mark_text(p, 1)} "
                              f"({p.state}, in since {ct_hm(p.time_et)} CT, "
                              f"stop {poslib.stop_level(p):g}%)")
         else:
@@ -3149,11 +3250,20 @@ class Service:
             "old_bracket": self.old_bracket,
         }, sort_keys=True, default=str)
         phash = hashlib.sha256(policy.encode("utf-8")).hexdigest()[:16]
-        commit, deployment = "", ""
+        commit = ""
         res = storage_io.read_json(config.REPO_DIR / "release_manifest.json")
         if res.usable and isinstance(res.value, dict):
             commit = (res.value.get("source") or {}).get("commit") or ""
-            deployment = (res.value.get("deployed") or {}).get("deployment_id") or ""
+        if not commit:
+            # once per process (the context is cached): every row recorded
+            # from here on carries an empty source_commit, and nothing else
+            # says so. On Railway the usual cause is that the manifest is
+            # gitignored and never generated in the deploy (issue #41).
+            why = ("no source commit inside it" if res.usable
+                   else f"{res.status}{': ' + res.error[:80] if res.error else ''}")
+            print(f"recorder: release_manifest.json gave no source commit "
+                  f"({why}); recorded rows will carry an empty source_commit. "
+                  "Run python release_manifest.py in the deploy to fix it.")
         ctx = {
             "policy_hash": phash,
             # this bot has no declared strategy version string, so the version
@@ -3241,6 +3351,25 @@ class Service:
             print(f"{now:%H:%M:%S} gap check failed (rule skipped): {e}")
         self._gap_cache = (now.date(), gap)
         return gap
+
+    def _log_earnings_unchecked(self, ticker: str, now: datetime):
+        """Say so, once per ticker per day, when the earnings lookup failed.
+        A failed lookup answers like "no earnings scheduled", so without this
+        line nobody can tell the block was skipped. Logging only: the setup
+        is handled exactly as before (issue #108)."""
+        err = news.earnings_lookup_error(ticker)
+        if not err:
+            return
+        told = getattr(self, "_earnings_unchecked_told", None)
+        if told is None or told[0] != now.date():
+            told = (now.date(), set())
+            self._earnings_unchecked_told = told
+        if ticker in told[1]:
+            return
+        told[1].add(ticker)
+        print(f"{now:%H:%M:%S} {ticker}: earnings date could not be read "
+              f"({err}), so the earnings block was not checked for this "
+              "alert.")
 
     def scan_entries(self, now: datetime):
         # Verified regime rule: big gap-UP opens are historically toxic for
@@ -3377,6 +3506,7 @@ class Service:
             blocked, e_date = news.earnings_inside(setup.ticker, expiry_date)
         except Exception:
             blocked, e_date = False, None
+        self._log_earnings_unchecked(setup.ticker, now)
         gate_values = dict(gate_values or {})
         if blocked:
             print(f"{now:%H:%M:%S} {setup.ticker} {setup.direction}: earnings "
@@ -3468,8 +3598,6 @@ class Service:
         # four (Astra section 5). decision_id is the strategy's commitment and
         # is deliberately NOT derived from it: multiple observations of a setup
         # are not permission to fire another trade.
-        bar_floor = now.replace(minute=now.minute - now.minute % 5, second=0,
-                                microsecond=0)
         candidate_id = trade_recorder.candidate_key(
             "momentum", setup.ticker, setup.direction, str(now.date()), bar_end)
         decision_id = event_journal.new_decision_id()
@@ -3679,7 +3807,7 @@ class Service:
             now.astimezone(ZoneInfo("UTC")).isoformat())
         if watch and self.heartbeat % 40 == 0:  # ~every 10 minutes
             states = ", ".join(
-                f"{p.ticker} {(p.last_mark_pct if p.last_mark_pct is not None else 0):+.1f}%"
+                f"{p.ticker} {poslib.mark_text(p, 1)}"
                 for p in watch)
             print(f"{now:%H:%M:%S} watching: {states}")
 
@@ -4367,7 +4495,7 @@ class Service:
                 except Exception as e:
                     print(f"{fired_at:%H:%M:%S} sniper selection not recorded "
                           f"for {yfs}: {e}")
-            results = self._deliver(intent, None, text=text)
+            self._deliver(intent, None, text=text)
             try:
                 fill_journal.note_signal(position_id=position_id, candidate_id=cid or "",
                     symbol=yfs, recipients=[dl.recipient_ref for dl in intent.deliveries()],
@@ -4613,6 +4741,8 @@ class Service:
         # recorded BEFORE the send: a crash between recap.main's broadcast and
         # the recap_sent write used to re-text the whole recap on every restart
         n = self._job_attempt("recap", today)
+        if n is None:
+            return
         if n > self.MAX_JOB_ATTEMPTS:
             config.state_set("recap_sent", today)
             print(f"{now:%H:%M:%S} recap already attempted {n - 1} times today "
@@ -4655,6 +4785,8 @@ class Service:
         # recorded BEFORE the send — see MAX_JOB_ATTEMPTS. Owner-only, so the
         # blast radius is small, but the retry-forever loop was unbounded.
         n = self._job_attempt("request_digest", today)
+        if n is None:
+            return
         if n > self.MAX_JOB_ATTEMPTS:
             config.state_set("request_digest_sent", today)
             print(f"{now:%H:%M:%S} request digest already attempted {n - 1} "
@@ -4723,6 +4855,8 @@ class Service:
         # used to re-run the review (a fresh API call) and re-text the digest
         # on every restart.
         n = self._job_attempt("learn", key)
+        if n is None:
+            return
         if n > self.MAX_JOB_ATTEMPTS:
             config.state_set("learn_sent", key)
             print(f"{now:%H:%M:%S} learn: {key} already attempted {n - 1} "
@@ -4876,6 +5010,8 @@ class Service:
         # is the source of truth for n so the record and the counter can never
         # disagree about how much budget is left.
         n = self._job_attempt("forward_grade", key)
+        if n is None:
+            return      # not counted, so not run; the next tick retries
         job.update({
             "attempt": n,
             "attempt_id": f"forward_grade:{key}#{n}",
@@ -4987,6 +5123,8 @@ class Service:
         if config.state_get("holiday_notice_sent") == key:
             return
         n = self._job_attempt("holiday_notice", key)
+        if n is None:
+            return
         if n > self.MAX_JOB_ATTEMPTS:
             config.state_set("holiday_notice_sent", key)
             print(f"{now:%H:%M:%S} holiday notice already attempted {n - 1} "
@@ -5021,6 +5159,8 @@ class Service:
         n = 0
         if not self.dry:  # recorded BEFORE the send — see MAX_JOB_ATTEMPTS.
             n = self._job_attempt("weekly", key)
+            if n is None:
+                return
             if n > self.MAX_JOB_ATTEMPTS:
                 config.state_set("weekly_sent", key)
                 print(f"weekly report already attempted {n - 1} times this "
@@ -5066,6 +5206,9 @@ class Service:
         if self.backtest_old is None:
             print("WARNING: reports/backtest_results.json missing: the bot "
                   "will not send entry alerts without real backtest stats.")
+        for line in self.report_drift_lines():
+            if line.startswith("⚠️"):
+                print(line)
         if is_session_day(now.date()):
             self.morning_report(now)
         keep_awake(True)
@@ -5191,7 +5334,7 @@ class Service:
             # session loop AND the round-the-clock daemon loop. Off by default
             # now, and off means it does not even collect.
             return
-        if os.environ.get("CATALYST_WATCH_ENABLED", "false").lower() != "true":
+        if not config.catalyst_watch_enabled():
             return
         thread = getattr(self, "_catalyst_worker", None)
         if thread is not None and thread.is_alive():
@@ -5245,6 +5388,7 @@ class Service:
         print(f"{config.VERSION_NAME}. "
               "Daemon mode: running around the clock. Commands answered "
               "any time; sessions run on trading days 8:31-15:12 CT.")
+        print(config.versions_line())  # what the BUILD installed (issue #61)
         while True:
             now = et_now()
             try:
