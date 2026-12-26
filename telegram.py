@@ -644,6 +644,9 @@ def _parse_update(upd: dict, authorized: set):
 # parsed as zero updates). get_messages() records it here; the scanner reads
 # it via poll_conflict() and warns the owner.
 _conflict = None  # Telegram's 409 description from the last poll, or None
+# the last non-409 getUpdates error that was printed, so a dead token says so
+# once instead of on every poll, and the recovery is printed once too
+_poll_error = None
 
 
 def poll_conflict():
@@ -659,7 +662,7 @@ def get_messages(timeout: int = 0):
     authorized chats only. The caller persists max_id (via ack_offset)
     AFTER processing, so a crash mid-message replays it instead of losing
     it — replay is the safe direction here."""
-    global _conflict
+    global _conflict, _poll_error
     try:
         offset = int(config.state_get("tg_offset", 0))
     except (TypeError, ValueError):
@@ -686,6 +689,17 @@ def get_messages(timeout: int = 0):
         if r.status_code == 409 or body.get("error_code") == 409:
             _conflict = body.get("description") or "409 Conflict on getUpdates"
             return [], offset
+        if body.get("ok") is False:
+            err = (f"{body.get('error_code', r.status_code)} "
+                   f"{body.get('description') or 'no description'}")
+            if err != _poll_error:
+                print(f"telegram: getUpdates failed ({err}); incoming "
+                      "messages and commands are NOT being read")
+                _poll_error = err
+            return [], offset
+        if _poll_error is not None:
+            print(f"telegram: getUpdates working again after: {_poll_error}")
+            _poll_error = None
         updates = body.get("result", [])
     except (requests.RequestException, ValueError):
         return [], offset
