@@ -38,6 +38,7 @@ import requests
 import yfinance as yf
 
 import config
+import storage_io
 
 ET = ZoneInfo("America/New_York")
 CT = ZoneInfo("America/Chicago")  # display timezone ONLY — logic stays ET
@@ -103,8 +104,16 @@ def fetch_calendar() -> list:
         r = requests.get(CALENDAR_URL, timeout=20)
         r.raise_for_status()
         events = r.json()
-        CALENDAR_CACHE.write_text(
-            json.dumps({"fetched_on": today, "events": events}), encoding="utf-8")
+        # through storage_io like every other state file: atomic, and a failed
+        # write (full volume, unwritable dir) comes back as a status instead of
+        # an OSError that would take the morning report, and at startup the
+        # whole bot, down with it. The events are good either way.
+        res = storage_io.write_json(
+            CALENDAR_CACHE, {"fetched_on": today, "events": events}, indent=None)
+        if not res.ok:
+            print(f"risk gate: calendar cache not saved ({res.status}"
+                  f"{': ' + res.error[:120] if res.error else ''}); "
+                  "using today's fetch without it")
         return events
     except (requests.RequestException, ValueError):
         return cache.get("events", [])  # stale is better than blind
