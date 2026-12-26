@@ -233,6 +233,10 @@ _TIME_ZONED = re.compile(
 _TIME_MERIDIEM = re.compile(
     r"\b(\d{1,2}):([0-5]\d)(?::([0-5]\d))?\s*(am|pm)\b()", re.I)
 
+# a cents unit written right after the price. Word-bounded so "1.35 calls"
+# and "1.35 contract" are not read as cents.
+_CENTS_AFTER = re.compile(r"\s*(?:¢|cents?\b|c(?![a-z]))", re.I)
+
 _FEES = re.compile(r"\b(?:fees?|commission|comm)\s*:?\s*\$?(-?\d+(?:\.\d+)?)",
                    re.I)
 
@@ -354,6 +358,9 @@ def parse_report(text: str, on_day=None) -> dict:
             price = float(m.group(2))
         except ValueError:
             qty_raw, price = None, None
+        # "95c" / "95 cents" is a sub-dollar premium, not $95 a contract
+        if price is not None and _CENTS_AFTER.match(body, m.end()):
+            price = price / 100.0
         out["quantity_raw"] = qty_raw
         out["price"] = price
         out["is_report"] = True
