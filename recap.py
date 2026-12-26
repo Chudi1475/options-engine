@@ -30,6 +30,7 @@ import yfinance as yf
 import config
 import live_params
 import positions as poslib
+import storage_io
 import strategy_spec
 import telegram
 from backtest import SLIPPAGE, bs_price, realized_vol
@@ -125,11 +126,13 @@ def position_story(p):
                 "it settled without a grade instead of an invented result. "
                 "Your broker shows the real outcome." + est_note)
     if p.state != "closed":
-        cur = p.last_mark_pct if p.last_mark_pct is not None else 0.0
         # name this trade's own stop: it can differ from the live setting
         # the closing line quotes, and a trade already past that number must
         # not read like a stop the bot missed
-        return (f"STILL OPEN ({cur:+.0f}% so far)",
+        so_far = poslib.mark_text(p)
+        if p.last_mark_pct is not None:
+            so_far += " so far"
+        return (f"STILL OPEN ({so_far})",
                 "This one doesn't expire today. I'm still watching it and "
                 "will text the exits as they come. Its hard stop is "
                 f"{poslib.stop_level(p):g}%." + est_note)
@@ -274,6 +277,30 @@ def market_story(spx_day):
             f"High of the day came at {hi_t} CT, low at {lo_t} CT.")
 
 
+def retally_lines(book) -> list:
+    """The daily retally's lines (empty when nothing has settled)."""
+    lines = []
+    import scoreboard
+    records = scoreboard.all_setup_records(book)
+    if records:
+        lines.append("")
+        lines.append("RUNNING RECORD, every closed trade we have tracked:")
+        for key, r in records.items():
+            ticker, _, direction = key.partition(":")
+            extra = (f", {r['ungraded']} more closed with no price"
+                     if r.get("ungraded") else "")
+            if not r["trades"]:
+                lines.append(f"  {ticker} {direction.upper()}: no graded result "
+                             f"yet, {r['ungraded']} closed with no price")
+                continue
+            lines.append(f"  {ticker} {direction.upper()}: hit {r['wins']} of "
+                         f"{r['trades']} since {r['first_date']} "
+                         f"({r['win_rate']:.0f} of 100){extra}")
+        lines.append("Tomorrow's card on any of these carries these same "
+                     "numbers, today included.")
+    return lines
+
+
 def main(require_date=None):
     dry = "--dry-run" in sys.argv
     # the EFFECTIVE settings (live_params-aware), so an alert on a ticker the
@@ -383,20 +410,7 @@ def main(require_date=None):
     # The daily retally. Owner instruction 2026-09-16: at the end of the day,
     # add up what we took and what hit, per setup, so the next alert on that
     # same ticker carries a denominator that already includes today.
-    import scoreboard
-    records = scoreboard.all_setup_records(book)
-    if records:
-        lines.append("")
-        lines.append("RUNNING RECORD, every closed trade we have tracked:")
-        for key, r in records.items():
-            ticker, _, direction = key.partition(":")
-            extra = (f", {r['ungraded']} more closed with no price"
-                     if r.get("ungraded") else "")
-            lines.append(f"  {ticker} {direction.upper()}: hit {r['wins']} of "
-                         f"{r['trades']} since {r['first_date']} "
-                         f"({r['win_rate']:.0f} of 100){extra}")
-        lines.append("Tomorrow's card on any of these carries these same "
-                     "numbers, today included.")
+    lines += retally_lines(book)
 
     lines.append("")
     lines.append(f"Tomorrow: same plan. Wait for the text, sell half at "
@@ -409,8 +423,10 @@ def main(require_date=None):
         return []
     errors = telegram.send(msg)
     print("Recap sent." if not errors else f"Errors: {errors}")
-    with config.ALERTS_LOG.open("a", encoding="utf-8") as f:
-        f.write(f"--- recap sent for {session}\n{msg}\n\n")
+    res = storage_io.append_text(config.ALERTS_LOG,
+                                 f"--- recap sent for {session}\n{msg}\n\n")
+    if not res.ok:
+        print(f"alerts.log line not saved ({res.status}: {res.error})")
     return errors
 
 
