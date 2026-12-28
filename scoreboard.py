@@ -222,11 +222,24 @@ def weekly_report(book: PositionBook, backtest_old, backtest_new,
     week = [p for p in closed
             if monday <= date.fromisoformat(p.date) <= friday]
     still_open = [p for p in book.positions if p.state != "closed"]
+    # settled with no price ever seen: not in closed(), but the alert DID go
+    # out, so the week must not read as "nothing passed the filter" (#234)
+    unpriced = [p for p in book.settled() if p.final_pnl_pct is None
+                and monday <= date.fromisoformat(p.date) <= friday]
+    n_unp = len(unpriced)
+    unp_txt = (f"{n_unp} more closed without a price ever being seen and "
+               f"{'is' if n_unp == 1 else 'are'} left out of these numbers."
+               if n_unp else "")
 
     lines = [f"📊 WEEKLY SCOREBOARD, week of {_fmt_d(monday)}-{_fmt_d(friday)}", ""]
     add = lines.append
 
-    if not week:
+    if not week and n_unp:
+        add(f"Signals this week: {n_unp}, none with a graded result. "
+            f"{'It' if n_unp == 1 else 'All of them'} closed without a price "
+            "ever being seen, so there is no win or loss to count. Your "
+            "broker shows the real outcome.")
+    elif not week:
         add("Signals this week: 0. Nothing passed the filter. Sitting out "
             "was the trade. No text = no trade, and that's working as designed.")
     else:
@@ -234,6 +247,8 @@ def weekly_report(book: PositionBook, backtest_old, backtest_new,
         add(f"Signals this week: {s['trades']} "
             f"({sum(1 for p in week if p.final_pnl_pct > 0)} wins, "
             f"{sum(1 for p in week if p.final_pnl_pct <= 0)} losses)")
+        if unp_txt:
+            add(unp_txt)
         # _stats reports 0.0 for a side with no trades; on this card that
         # read as a real "+0%" average. A week with no losses has none.
         n_win = sum(1 for p in week if p.final_pnl_pct > 0)
