@@ -718,10 +718,16 @@ def help_card() -> str:
         "/score - your personal win/loss record (I keep it for you)",
         "/fill 2 @ 1.35 - log what you ACTUALLY got filled at, optional. Or "
         "just reply to the alert card with it. /fill on its own explains it",
-        "/fills - the fills you have logged, and how many signals nobody "
-        "reported on",
+        "/fills - the fills you have logged, and how many of your alerts "
+        "you have not reported on",
         "/adduser - let another person in (owner only)",
+        "/removeuser <chat id> - take someone's access away (owner only)",
         "/users - see who has access (owner only)",
+        "/calendar - the next market holidays and half days (owner)",
+        "/closed YYYY-MM-DD [reason] · /open YYYY-MM-DD - mark a surprise "
+        "market closure (storm, outage), or undo it (owner)",
+        "/catalysts - the market-moving events I'm watching (owner)",
+        "/brain - check my AI connection right now (owner)",
         "/test - fire a fake signal through every alert type",
         "/commands - just the commands everyone can use (good to share)",
         "/help - this list",
