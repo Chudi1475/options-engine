@@ -2314,7 +2314,9 @@ class Service:
         if item["kind"] == "unsupported":
             return ("I can read text, photos, PDFs and CSV/TXT files, "
                     "not voice or video yet.")
-        if item["kind"] == "text":
+        # a captioned screenshot of the broker's fill is a report too: the
+        # caption arrives as item["text"] (#222)
+        if item["kind"] in ("text", "photo", "document") and item.get("text"):
             # W07: a reply that REPORTS a real fill is logged rather than sent
             # to the brain. looks_like_report is narrow on purpose. A question
             # about the same alert card is still a question and still goes to

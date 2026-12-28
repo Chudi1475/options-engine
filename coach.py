@@ -213,9 +213,12 @@ def reflect(session_date) -> dict:
         if not assistant.enabled():
             return {"summary": ""}
         if assistant.cooldown_left_s() > 0:
-            return {"summary": "Coach session deferred (brain is in its "
-                                "usage-limit countdown). Tomorrow night "
-                                "covers both days."}
+            # the next night coaches its OWN session only (learn.py calls
+            # reflect(session)), so this day is not redone. Say so (#232).
+            return {"summary": "Coach session skipped for this day (brain is "
+                                "in its usage-limit countdown). It will not be "
+                                "redone later. The trade reviews still catch "
+                                "up on a later night."}
         dossier = gather_dossier(session_date)
         if not dossier["trades"] and not dossier["sniper_candidates"] \
                 and not dossier["day_skip"]:
