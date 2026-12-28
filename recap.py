@@ -200,9 +200,11 @@ def position_story(p):
                      "same-day (0DTE) options don't get a tomorrow.")
     else:
         story = f"Closed at {total:+.0f}% ({reason})."
-    # "trailed the rest" is only true when the runner was not stopped
-    tag = (kelechi_tag(reason, banked_half=bool(p.half_exit)
-                       and reason != "stop") if total > 0 else "")
+    # "trailed the rest" is only true when the runner was actually trailed
+    # out, never when it was stopped (#226) or closed at the bell (#240)
+    trailed = reason in ("runner give-back", "momentum flip")
+    tag = (kelechi_tag(reason, banked_half=bool(p.half_exit) and trailed)
+           if total > 0 else "")
     return verdict, story + tag + est_note
 
 
