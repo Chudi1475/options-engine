@@ -143,7 +143,17 @@ def position_story(p):
     reason = (p.final_exit or {}).get("reason", "")
     exit_t = (p.final_exit or {}).get("time", p.time_et)
 
-    if reason == "stop":
+    if reason == "stop" and p.half_exit:
+        # the runner was stopped AFTER half was banked: say both legs and the
+        # whole trade, which can be a win, instead of a failure story (#226)
+        h = p.half_exit
+        stamp = poslib.stamped_stop(p)
+        hit = (f"the rest hit the {stamp:g}% stop" if stamp is not None
+               else "the rest hit its hard stop")
+        story = (f"We banked HALF at {h.get('pct', 0):+.0f}% at "
+                 f"{_t(h.get('time', p.time_et))}, then {hit} at "
+                 f"{_t(exit_t)}. Whole trade: {total:+.0f}%.")
+    elif reason == "stop":
         mins = _minutes_between(p.time_et, exit_t)
         if mins <= 30:
             why = ("the move flipped against us almost right away. Sometimes "
@@ -190,7 +200,9 @@ def position_story(p):
                      "same-day (0DTE) options don't get a tomorrow.")
     else:
         story = f"Closed at {total:+.0f}% ({reason})."
-    tag = kelechi_tag(reason, banked_half=bool(p.half_exit)) if total > 0 else ""
+    # "trailed the rest" is only true when the runner was not stopped
+    tag = (kelechi_tag(reason, banked_half=bool(p.half_exit)
+                       and reason != "stop") if total > 0 else "")
     return verdict, story + tag + est_note
 
 
