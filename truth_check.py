@@ -112,6 +112,65 @@ def compare(label: str, ours, real):
           f"(we were {diff:+.0f}% off)")
 
 
+# the final-exit reasons that can only happen at the bell of the expiry day
+_EXPIRY_REASONS = ("expiry close", "expired")
+
+
+def check_position(p, fetch=None) -> bool:
+    """Compare one position's tracked prices with real prints. Returns False
+    when no bars came back for its entry day.
+
+    half_exit and final_exit record a TIME with no date (positions.step), so on
+    a position whose expiry is after its entry day a leg can have happened on a
+    later day. Pricing it against the entry day's bars printed a wrong "we
+    were N% off" (#248). Only legs whose day is known are compared: every leg
+    of a same-day trade, the entry of any trade, and an expiry close (always
+    on the expiry date)."""
+    fetch = fetch or fetch_day_bars
+    sym = osi_symbol(p.ticker, p.expiry, p.right, p.strike)
+    print(f"{p.date}  {p.ticker} {p.strike:g} {p.direction.upper()} "
+          f"(exp {p.expiry})  [{sym.strip()}]")
+    bars = fetch(sym, p.date)
+    if bars is None:
+        print("  no real data returned (too recent or symbol gap) — "
+              "try again after the close.\n")
+        return False
+    same_day = str(p.expiry) == str(p.date)
+    re_entry = real_price_at(bars, p.date, p.time_et)
+    compare(f"entry {p.time_et[:5]} ({p.entry_source})", p.entry_mid, re_entry)
+    if p.half_exit:
+        if same_day:
+            compare(f"sell-half {p.half_exit['time'][:5]}", p.half_exit["mark"],
+                    real_price_at(bars, p.date, p.half_exit["time"]))
+        else:
+            print(f"  sell-half {p.half_exit['time'][:5]}: exit day not "
+                  "recorded, not compared")
+    re_exit = None
+    if p.final_exit:
+        label = f"{p.final_exit['reason']} {p.final_exit['time'][:5]}"
+        reason = str(p.final_exit.get("reason") or "")
+        if same_day:
+            re_exit = real_price_at(bars, p.date, p.final_exit["time"])
+        elif reason.startswith(_EXPIRY_REASONS):
+            exp_bars = fetch(sym, p.expiry)
+            re_exit = (real_price_at(exp_bars, p.expiry, p.final_exit["time"])
+                       if exp_bars is not None else None)
+            label += f" on {p.expiry}"
+        else:
+            print(f"  {label}: exit day not recorded, not compared")
+            label = None
+        if label:
+            compare(label, p.final_exit["mark"], re_exit)
+    # what the whole trade really did, real prices only, both ends on a known day
+    if re_entry and re_exit:
+        print(f"  real-world move entry->final exit: "
+              f"{(re_exit / re_entry - 1) * 100:+.0f}% "
+              f"(bot's tracked result: {p.final_pnl_pct:+.0f}% weighted)")
+    print()
+    return True
+
+
+
 def main():
     if not KEY:
         sys.exit("DATABENTO_API_KEY not set in .env")
@@ -127,32 +186,8 @@ def main():
     for p in book.positions:
         if p.final_pnl_pct is None:
             continue
-        sym = osi_symbol(p.ticker, p.expiry, p.right, p.strike)
-        print(f"{p.date}  {p.ticker} {p.strike:g} {p.direction.upper()} "
-              f"(exp {p.expiry})  [{sym.strip()}]")
-        bars = fetch_day_bars(sym, p.date)
-        if bars is None:
-            print("  no real data returned (too recent or symbol gap) — "
-                  "try again after the close.\n")
-            continue
-        compare(f"entry {p.time_et[:5]} ({p.entry_source})", p.entry_mid,
-                real_price_at(bars, p.date, p.time_et))
-        if p.half_exit:
-            compare(f"sell-half {p.half_exit['time'][:5]}", p.half_exit["mark"],
-                    real_price_at(bars, p.date, p.half_exit["time"]))
-        if p.final_exit:
-            compare(f"{p.final_exit['reason']} {p.final_exit['time'][:5]}",
-                    p.final_exit["mark"],
-                    real_price_at(bars, p.date, p.final_exit["time"]))
-        # what the whole trade really did, real prices only
-        re_entry = real_price_at(bars, p.date, p.time_et)
-        re_exit = real_price_at(bars, p.date, (p.final_exit or {}).get("time", "16:00:00"))
-        if re_entry and re_exit:
-            print(f"  real-world move entry->final exit: "
-                  f"{(re_exit / re_entry - 1) * 100:+.0f}% "
-                  f"(bot's tracked result: {p.final_pnl_pct:+.0f}% weighted)")
-        print()
-        checked += 1
+        if check_position(p):
+            checked += 1
     # pre-book alerts worth checking (the position book started 6/12)
     LEGACY = [{"date": "2026-06-11", "ticker": "SPX", "right": "C",
                "strike": 7300.0, "expiry": "2026-06-11", "time": "09:50:03"}]
