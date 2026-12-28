@@ -21,7 +21,7 @@ import sys
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -29,6 +29,7 @@ import yfinance as yf
 
 import config
 import live_params
+import market_calendar
 import positions as poslib
 import storage_io
 import strategy_spec
@@ -289,7 +290,21 @@ def market_story(spx_day):
             f"High of the day came at {hi_t} CT, low at {lo_t} CT.")
 
 
-def retally_lines(book) -> list:
+def next_session_word(session) -> str:
+    """'Tomorrow', or the weekday of the next real session: Friday's recap
+    and the one before a holiday must not point at a closed day (#228)."""
+    if session is None:
+        return "Tomorrow"
+    try:
+        d = session if isinstance(session, date) else date.fromisoformat(str(session))
+        word = market_calendar.day_reference(
+            market_calendar.next_trading_day(d), d)
+    except (TypeError, ValueError):
+        return "Tomorrow"
+    return word[:1].upper() + word[1:]
+
+
+def retally_lines(book, session=None) -> list:
     """The daily retally's lines (empty when nothing has settled)."""
     lines = []
     import scoreboard
@@ -308,8 +323,8 @@ def retally_lines(book) -> list:
             lines.append(f"  {ticker} {direction.upper()}: hit {r['wins']} of "
                          f"{r['trades']} since {r['first_date']} "
                          f"({r['win_rate']:.0f} of 100){extra}")
-        lines.append("Tomorrow's card on any of these carries these same "
-                     "numbers, today included.")
+        lines.append(f"{next_session_word(session)}'s card on any of these "
+                     "carries these same numbers, today included.")
     return lines
 
 
@@ -422,10 +437,11 @@ def main(require_date=None):
     # The daily retally. Owner instruction 2026-09-16: at the end of the day,
     # add up what we took and what hit, per setup, so the next alert on that
     # same ticker carries a denominator that already includes today.
-    lines += retally_lines(book)
+    lines += retally_lines(book, session)
 
     lines.append("")
-    lines.append(f"Tomorrow: same plan. Wait for the text, sell half at "
+    lines.append(f"{next_session_word(session)}: same plan. Wait for the "
+                 f"text, sell half at "
                  f"+{config.TP_HALF_PCT:g}%, let the rest run and sell when I say "
                  f"its gain dropped {config.RUNNER_GIVEBACK_PCT:g} points from "
                  f"its peak, and honor the {config.STOP_PCT:g}% stop.")
