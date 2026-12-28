@@ -316,7 +316,12 @@ def weekly_report(book: PositionBook, backtest_old, backtest_new,
                 f"{config.LIVE_STATS_MIN_TOTAL} signals "
                 f"({s_all['trades']} so far).")
     add("")
-    add("Same plan Monday: wait for the text, honor the exits. No trade is forced.")
+    # the next real session: four Mondays a year are market holidays (#230)
+    import market_calendar
+    nxt = market_calendar.day_reference(
+        market_calendar.next_trading_day(today), today)
+    add(f"Same plan {nxt}: wait for the text, honor the exits. "
+        "No trade is forced.")
     return "\n".join(lines)
 
 
