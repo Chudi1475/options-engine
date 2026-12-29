@@ -61,7 +61,8 @@ def holiday_card(closures: list, today: date, back_on: date) -> str:
     if not closures:
         return ""
     when = market_calendar.day_reference(closures[0][0], today)
-    names = " and ".join(n for _, n in closures)
+    names = " and ".join(market_calendar.display_name(d, n)
+                         for d, n in closures)
     verb = "are" if len(closures) > 1 else "is"
     back = market_calendar.day_reference(back_on, today)
     # Thanksgiving is the case that forces this: the closure notice goes out
