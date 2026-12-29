@@ -1897,7 +1897,8 @@ class Service:
             d += timedelta(days=1)
             name = market_calendar.holiday_name(d)
             if name:
-                return f"{name} on {d:%a %b} {d.day}"
+                return (f"{market_calendar.display_name(d, name)} on "
+                        f"{d:%a %b} {d.day}")
         return "none found"
 
     @staticmethod

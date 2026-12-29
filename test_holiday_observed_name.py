@@ -47,6 +47,15 @@ class ObservedName(unittest.TestCase):
         self.assertEqual(mc.display_name(date(2026, 10, 29), "hurricane"),
                          "hurricane")
 
+    def test_health_next_closure_line(self):
+        import scanner
+        self.assertEqual(
+            scanner.Service._next_closure_line(date(2027, 12, 1)),
+            "Christmas Day (observed, the holiday itself falls on Saturday) "
+            "on Fri Dec 24")
+        self.assertEqual(scanner.Service._next_closure_line(date(2026, 12, 29)),
+                         "New Year's Day on Fri Jan 1")
+
     def test_dates_themselves_do_not_move(self):
         self.assertEqual(mc.holiday_name(date(2027, 12, 24)), "Christmas Day")
         self.assertFalse(mc.is_trading_day(date(2027, 12, 24)))
