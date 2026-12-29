@@ -1897,7 +1897,8 @@ class Service:
             d += timedelta(days=1)
             name = market_calendar.holiday_name(d)
             if name:
-                return f"{name} on {d:%a %b} {d.day}"
+                return (f"{market_calendar.display_name(d, name)} on "
+                        f"{d:%a %b} {d.day}")
         return "none found"
 
     @staticmethod
@@ -3060,7 +3061,8 @@ class Service:
             name = market_calendar.holiday_name(d)
             reason = market_calendar.early_close_reason(d)
             if name:
-                lines.append(f"  {d:%a %b} {d.day}: {name}, closed")
+                lines.append(f"  {d:%a %b} {d.day}: "
+                             f"{market_calendar.display_name(d, name)}, closed")
                 found += 1
             elif reason:
                 lines.append(f"  {d:%a %b} {d.day}: {reason}, closes 12 PM CT")
