@@ -337,6 +337,18 @@ def _walk_bars(row: dict, bars) -> str:
     return ""
 
 
+def _row_close_time(day) -> str:
+    """The settle time of the row's OWN session, as HH:MM:SS. A stale row
+    closes as of the end of the day it was opened on; stamping the clock of
+    the pass that found it recorded a "session end" at, say, 09:50 on a date
+    whose session never reached 09:50 again (#252)."""
+    try:
+        from datetime import date as _date
+        return f"{market_calendar.session_close(_date.fromisoformat(str(day))):%H:%M:%S}"
+    except (AttributeError, TypeError, ValueError):
+        return f"{SETTLE_ET:%H:%M:%S}"
+
+
 def step(symbol: str, price: float, now_et=None, bars=None) -> dict:
     """Mark the open trade on `symbol` against the completed bars the read
     carried (`bars`: rows of [iso_ts, open, high, low, close], oldest first)
@@ -381,7 +393,8 @@ def step(symbol: str, price: float, now_et=None, bars=None) -> dict:
                 row.update(state="closed", exit_price=last,
                            exit_reason="session end",
                            r=round((last - row["entry"]) * sign / row["risk"], 3),
-                           exit_time=f"{now_et:%H:%M:%S}", exit_via="stale")
+                           exit_time=_row_close_time(row["date"]),
+                           exit_via="stale")
                 return row if _write(rows) else None
             if bars and _walk_bars(row, bars):
                 return row if _write(rows) else None
