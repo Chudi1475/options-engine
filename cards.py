@@ -642,15 +642,25 @@ def trail_card(pos, ev: dict) -> str:
 
 
 def stop_card(pos, ev: dict) -> str:
-    return "\n".join([
+    lines = [
         f"{_paper(pos)}🛑 STOP: SELL EVERYTHING",
         f"{contract_str(pos)} is down {ev['pct']:+.0f}% from your "
         f"${pos.entry_mid:.2f} entry ({ev['source']}).",
         f"That hits the {poslib.stop_level(pos):g}% hard stop.",
+    ]
+    if pos.half_exit:
+        # a runner stopped after the half: say what is left to sell and what
+        # the whole trade came to, as trail_card does for the give-back (#244)
+        lines.append(
+            f"Half was already banked at {pos.half_exit['pct']:+.0f}%, so this "
+            "sells the remaining half. Whole trade: about "
+            f"{pos.weighted_final(ev['pct']):+.0f}%.")
+    lines += [
         "Sell it all now. The stop is the stop. One ignored stop "
         "erases a week of wins.",
         "Your call.",
-    ])
+    ]
+    return "\n".join(lines)
 
 
 def _close_ct(day) -> str:
