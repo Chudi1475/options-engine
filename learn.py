@@ -1117,7 +1117,8 @@ def _owner_message(record, lesson, prop=None) -> str:
         lines += [f"- {x}" for x in lesson["lessons"]]
         lines.append("")
     if lesson.get("watch_tomorrow"):
-        lines += ["WATCH TOMORROW: " + lesson["watch_tomorrow"], ""]
+        lines += [f"WATCH {_next_session_word(record.get('session'))}: "
+                  + lesson["watch_tomorrow"], ""]
     pc = lesson.get("proposed_change")
     if pc:
         status = (prop or {}).get("status", "pending")
@@ -1132,6 +1133,20 @@ def _owner_message(record, lesson, prop=None) -> str:
                       "/proposals to approve or reject."]
         # approved or rejected: the owner already decided, no nightly nagging
     return "\n".join(lines).strip()
+
+
+def _next_session_word(session) -> str:
+    """'TOMORROW', or the weekday of the next real session, for the nightly
+    review's watch heading: Friday's and pre-holiday reviews must not point
+    at a closed day (#242). Falls back to TOMORROW on a bad date."""
+    try:
+        import market_calendar
+        d = (session if isinstance(session, date)
+             else date.fromisoformat(str(session)))
+        return market_calendar.day_reference(
+            market_calendar.next_trading_day(d), d).upper()
+    except (TypeError, ValueError):
+        return "TOMORROW"
 
 
 def _t(hms: str) -> str:

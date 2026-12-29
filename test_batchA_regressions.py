@@ -580,7 +580,7 @@ def _d1():
     failed_now = [d.status for d in live.deliveries()]
     # the process stays up and stays ACTIVE. nothing else happens: no restart,
     # no promotion, just the next poll cycle.
-    svc._last_replay = 0.0
+    svc._last_replay = float("-inf")   # "due now" on any uptime (#236)
     ok_wire = with_wire()
     try:
         again = svc.ensure_active(NOW)
