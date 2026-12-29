@@ -376,7 +376,7 @@ class Service:
                                         # what the last reconcile actually
                                         # looked at, for /status and the tests
         self._seqwatch = instance_lock.SeqWatch()
-        self._last_replay = 0.0         # monotonic; throttles the ACTIVE replay
+        self._last_replay = float("-inf")  # monotonic; never replayed yet (#236)
         self._warned_memo = set()       # (day, key) warnings this PROCESS has
                                         # already emitted. The persisted dedup
                                         # flag lives in state.json, on the very
