@@ -351,7 +351,7 @@ class Service:
         self.heartbeat = 0
         self._last_feed_ok = None       # last time a bars fetch returned data
         self._last_feed_try = None      # last time a bars fetch was attempted
-        self._health_last_stamp = 0.0   # monotonic; throttles the alive-stamp
+        self._health_last_stamp = float("-inf")  # monotonic; never stamped (#238)
         self._feed_warned = False       # in-memory: feed-stale DM already sent
         self._feed_none_warned = False  # in-memory: no-data-yet DM already sent
         # ownership state machine (see ensure_active). all in-memory dampers,
@@ -376,7 +376,7 @@ class Service:
                                         # what the last reconcile actually
                                         # looked at, for /status and the tests
         self._seqwatch = instance_lock.SeqWatch()
-        self._last_replay = 0.0         # monotonic; throttles the ACTIVE replay
+        self._last_replay = float("-inf")  # monotonic; never replayed yet (#236)
         self._warned_memo = set()       # (day, key) warnings this PROCESS has
                                         # already emitted. The persisted dedup
                                         # flag lives in state.json, on the very
@@ -1786,7 +1786,7 @@ class Service:
         either spam or go quiet. It runs AFTER monitor_positions in the cycle
         and it only enqueues, so it can never sit in front of a stop."""
         t = time_mod.monotonic()
-        if t - getattr(self, "_rec_health_at", 0.0) < self.RECORDER_HEALTH_S:
+        if t - getattr(self, "_rec_health_at", float("-inf")) < self.RECORDER_HEALTH_S:
             return
         self._rec_health_at = t
         try:
@@ -5365,7 +5365,7 @@ class Service:
         thread = getattr(self, "_catalyst_worker", None)
         if thread is not None and thread.is_alive():
             return
-        last = getattr(self, "_catalyst_last", 0.0)
+        last = getattr(self, "_catalyst_last", float("-inf"))  # never ran (#238)
         if time_mod.monotonic() - last < 3600:
             return
         self._catalyst_last = time_mod.monotonic()

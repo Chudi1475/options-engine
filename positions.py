@@ -543,7 +543,12 @@ class PositionBook:
         final_pnl_pct None so closed()/live_stats exclude it. save=False
         settles in memory only (the nightly review grades a settled view
         without touching positions.json)."""
-        ts = "16:00:00"
+        # that day's real bell, not a fixed 16:00: a half day closes at 13:00
+        # and the settle must not record a close that never happened (#246)
+        try:
+            ts = close_t(p.expires_on()).strftime("%H:%M:%S")
+        except (TypeError, ValueError):
+            ts = "16:00:00"
         if p.state != "closed":
             if p.last_mark_pct is None:  # no price ever seen -> ungraded
                 p.final_exit = {
