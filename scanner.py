@@ -2654,8 +2654,10 @@ class Service:
         if cmd in ("/signal", "/plan", "/trade"):
             if args.strip():
                 return self.read_text(args)
-            return ("Which symbol? e.g.  /signal xauusd  ·  /signal eurusd  ·  "
-                    "/signal btc  ·  /signal nvda")
+            # option tickers only: the bot is options-only (issue 8), so the
+            # ticket examples must not steer members to spot FX or gold (#50)
+            return ("Which symbol? e.g.  /signal spy  ·  /signal tsla  ·  "
+                    "/signal qqq  ·  /signal nvda")
         if cmd in ("/chart", "/pic", "/img"):
             return self.chart_reply(args, chat_id)
         if cmd in ("/ask", "/deep"):
@@ -2781,8 +2783,8 @@ class Service:
         monitoring; it falls back to text only if the chart can't render."""
         arg = (arg or "").strip()
         if not arg:
-            return ("Which symbol? e.g.  /chart xauusd  ·  /chart eurusd  ·  "
-                    "/chart btc  ·  /chart nvda")
+            return ("Which symbol? e.g.  /chart spy  ·  /chart tsla  ·  "
+                    "/chart qqq  ·  /chart nvda")
         if self.dry:  # CLI/dry-run: synchronous text, no photo
             import market_tools
             return cards.macro_line(market_tools.read_any(arg))
