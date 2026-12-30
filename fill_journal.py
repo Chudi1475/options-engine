@@ -280,6 +280,30 @@ _SELL_WORDS = re.compile(
     r"\b(sold|sell|closed|close|exited|exit|dumped|flat|out|trim|trimmed|"
     r"cashed|stopped|profit|profits|banked)\b", re.I)
 
+# "bought SPY 640 @ 1.35": the number in front of the separator is the
+# STRIKE, read as 640 contracts (#196). A word right before that number that
+# is not a fill verb or a filler word is taken as the ticker; a count standing
+# before the ticker ("bought 2 SPY 640 @ 1.35") is the real quantity, and with
+# none the parser asks instead of guessing. A wrong guess here only asks again.
+# Size is what tells a strike from a count after a ticker: "qcom 2 @ 1.35" is
+# two contracts, "SPY 640 @ 1.35" is the 640 strike. Every strike the bot
+# alerts is far above STRIKE_FLOOR and no member reports that many contracts.
+STRIKE_FLOOR = 25
+_WORD_BEFORE = re.compile(r"\b([A-Za-z]{1,5})\s*$")
+_COUNT_BEFORE = re.compile(r"(?:^|[^\d.])(\d+)\s*(?:x|contracts?(?:\s+of)?)?$",
+                           re.I)
+_NOT_A_TICKER = frozenset("""
+    a an and another at for got i in it me more my of on out the then to total
+    with x qty just also call calls put puts c p was is were
+""".split())
+
+
+def _looks_like_ticker(word: str) -> bool:
+    w = word.lower()
+    return not (w in _NOT_A_TICKER or _REPORT_VERB.fullmatch(w)
+                or _BUY_WORDS.fullmatch(w) or _SELL_WORDS.fullmatch(w))
+
+
 _CORRECTION = re.compile(
     r"\b(correction|corrections|correct|corrected|fix|fixed|actually|revise|"
     r"revised|amend|amended|meant)\b", re.I)
@@ -391,8 +415,18 @@ def parse_report(text: str, on_day=None) -> dict:
         # the text up to and including the quantity number
         head = body[:m.end(1)]
         part = _PART_OF.search(head)
+        tk = _WORD_BEFORE.search(body[:m.start(1)])
         if part:
             qty_raw = float(part.group(1))
+        elif (tk and _looks_like_ticker(tk.group(1)) and qty_raw is not None
+              and qty_raw >= STRIKE_FLOOR):
+            # the number is a strike, not a count (#196)
+            cnt = _COUNT_BEFORE.search(body[:tk.start()].rstrip())
+            if cnt:
+                qty_raw = float(cnt.group(1))
+            else:
+                qty_raw = None      # asked again below, never guessed
+                out["strike_quantity"] = True
         elif _SLASH_QTY.search(head):
             qty_raw = None          # asked again below, never guessed
             out["ambiguous_quantity"] = True
@@ -433,6 +467,7 @@ def parse_report(text: str, on_day=None) -> dict:
 
     if out["quantity_raw"] is None or out["price"] is None:
         out["reason"] = ("ambiguous_quantity" if out.get("ambiguous_quantity")
+                         else "strike_not_count" if out.get("strike_quantity")
                          else "missing_quantity_or_price")
         return out
     if out["quantity_raw"] != int(out["quantity_raw"]):
@@ -1096,6 +1131,11 @@ def _handle(user_ref, text, candidates, message_id, reply_message_id,
             return done(REJECTED,
                         "That quantity or price does not look right, so I did "
                         "not log it. Try it like  2 @ 1.35", reason=p["reason"])
+        if p["reason"] == "strike_not_count":
+            return done(INCOMPLETE,
+                        "How many contracts was that? The number I see next to "
+                        "the ticker looks like the strike, so I did not guess. "
+                        "Reply like  bought 2 @ 1.35", reason=p["reason"])
         if p["reason"] == "ambiguous_quantity":
             return done(INCOMPLETE,
                         "How many contracts was that? 1/2 could be one of "
