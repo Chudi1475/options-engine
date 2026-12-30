@@ -116,16 +116,29 @@ def compare(label: str, ours, real):
 _EXPIRY_REASONS = ("expiry close", "expired")
 
 
+def _leg_day(p, leg: dict, final: bool):
+    """The ET date a half or final exit happened on, or None when unknown.
+
+    Rows written since #254 carry the leg's own "date". Older rows record a
+    time only, so their day is known just for a same-day trade (every leg is
+    on the entry day) or an expiry-type final exit (always at the bell of the
+    expiry date); anything else on a multi-day trade stays unknown (#248)."""
+    if leg.get("date"):
+        return str(leg["date"])
+    if str(p.expiry) == str(p.date):
+        return str(p.date)
+    if final and str(leg.get("reason") or "").startswith(_EXPIRY_REASONS):
+        return str(p.expiry)
+    return None
+
+
 def check_position(p, fetch=None) -> bool:
     """Compare one position's tracked prices with real prints. Returns False
     when no bars came back for its entry day.
 
-    half_exit and final_exit record a TIME with no date (positions.step), so on
-    a position whose expiry is after its entry day a leg can have happened on a
-    later day. Pricing it against the entry day's bars printed a wrong "we
-    were N% off" (#248). Only legs whose day is known are compared: every leg
-    of a same-day trade, the entry of any trade, and an expiry close (always
-    on the expiry date)."""
+    Each leg is compared only against the bars of the day it happened on
+    (_leg_day); a leg whose day is unknown is named and skipped, never priced
+    against the wrong day's bars (#248)."""
     fetch = fetch or fetch_day_bars
     sym = osi_symbol(p.ticker, p.expiry, p.right, p.strike)
     print(f"{p.date}  {p.ticker} {p.strike:g} {p.direction.upper()} "
@@ -135,31 +148,38 @@ def check_position(p, fetch=None) -> bool:
         print("  no real data returned (too recent or symbol gap) — "
               "try again after the close.\n")
         return False
-    same_day = str(p.expiry) == str(p.date)
+    cache = {str(p.date): bars}
+
+    def bars_for(day):
+        if day not in cache:
+            cache[day] = fetch(sym, day)
+        return cache[day]
+
+    def price_leg(leg, day):
+        b = bars_for(day)
+        return real_price_at(b, day, leg["time"]) if b is not None else None
+
     re_entry = real_price_at(bars, p.date, p.time_et)
     compare(f"entry {p.time_et[:5]} ({p.entry_source})", p.entry_mid, re_entry)
     if p.half_exit:
-        if same_day:
-            compare(f"sell-half {p.half_exit['time'][:5]}", p.half_exit["mark"],
-                    real_price_at(bars, p.date, p.half_exit["time"]))
+        label = f"sell-half {p.half_exit['time'][:5]}"
+        day = _leg_day(p, p.half_exit, final=False)
+        if day is None:
+            print(f"  {label}: exit day not recorded, not compared")
         else:
-            print(f"  sell-half {p.half_exit['time'][:5]}: exit day not "
-                  "recorded, not compared")
+            if day != str(p.date):
+                label += f" on {day}"
+            compare(label, p.half_exit["mark"], price_leg(p.half_exit, day))
     re_exit = None
     if p.final_exit:
         label = f"{p.final_exit['reason']} {p.final_exit['time'][:5]}"
-        reason = str(p.final_exit.get("reason") or "")
-        if same_day:
-            re_exit = real_price_at(bars, p.date, p.final_exit["time"])
-        elif reason.startswith(_EXPIRY_REASONS):
-            exp_bars = fetch(sym, p.expiry)
-            re_exit = (real_price_at(exp_bars, p.expiry, p.final_exit["time"])
-                       if exp_bars is not None else None)
-            label += f" on {p.expiry}"
-        else:
+        day = _leg_day(p, p.final_exit, final=True)
+        if day is None:
             print(f"  {label}: exit day not recorded, not compared")
-            label = None
-        if label:
+        else:
+            if day != str(p.date):
+                label += f" on {day}"
+            re_exit = price_leg(p.final_exit, day)
             compare(label, p.final_exit["mark"], re_exit)
     # what the whole trade really did, real prices only, both ends on a known day
     if re_entry and re_exit:
