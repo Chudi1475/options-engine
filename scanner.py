@@ -3298,6 +3298,21 @@ class Service:
         res = storage_io.read_json(config.REPO_DIR / "release_manifest.json")
         if res.usable and isinstance(res.value, dict):
             commit = (res.value.get("source") or {}).get("commit") or ""
+        commit_from = "release_manifest.json" if commit else ""
+        if not commit:
+            # the deploy's own record of what it built (#41): Railway sets
+            # RAILWAY_GIT_COMMIT_SHA on a GitHub-connected deploy, and an owner
+            # using `railway up` can set SOURCE_COMMIT by hand. Runtime
+            # identity, not a snapshot, so it is safe to use when the manifest
+            # is missing.
+            for var in ("RAILWAY_GIT_COMMIT_SHA", "SOURCE_COMMIT"):
+                val = os.environ.get(var, "").strip()
+                if re.fullmatch(r"[0-9a-fA-F]{7,40}", val):
+                    commit, commit_from = val.lower(), var
+                    break
+            if commit:
+                print(f"recorder: release_manifest.json gave no source commit; "
+                      f"using {commit_from} ({commit[:12]})")
         if not commit:
             # once per process (the context is cached): every row recorded
             # from here on carries an empty source_commit, and nothing else
@@ -3307,7 +3322,8 @@ class Service:
                    else f"{res.status}{': ' + res.error[:80] if res.error else ''}")
             print(f"recorder: release_manifest.json gave no source commit "
                   f"({why}); recorded rows will carry an empty source_commit. "
-                  "Run python release_manifest.py in the deploy to fix it.")
+                  "Run python release_manifest.py in the deploy, or set "
+                  "SOURCE_COMMIT, to fix it.")
         ctx = {
             "policy_hash": phash,
             # this bot has no declared strategy version string, so the version
