@@ -68,10 +68,10 @@ HOT_WORDS = re.compile(
 # texts, three of them one Canada-tariff story told three ways and one a
 # Medicare opinion column that said "bankrupt".
 MACRO_HOT = re.compile(
-    r"war|invasion|missile|nuclear|air ?strike|escalat"
+    r"\bwar\b|invasion|missile|nuclear|air ?strike|escalat"
     r"|tariff|sanction|export (?:ban|curb|control|rule)|chip ban"
     r"|halts? trading|trading halt|circuit breaker|plunge|crash"
-    r"|emergency (?:meeting|rate)|rate (?:cut|hike|decision)|fed"
+    r"|emergency (?:meeting|rate)|rate (?:cut|hike|decision)|\bfed\b"
     r"|government shutdown|debt ceiling|sovereign default",
     re.IGNORECASE)
 
