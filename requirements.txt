@@ -1,6 +1,9 @@
-pandas>=2.0
-matplotlib>=3.8
-yfinance>=1.4
-curl_cffi>=0.7
-requests>=2.31
+# Lower bounds: what the code was written against. Upper bounds: below the
+# next major release, so a Railway rebuild cannot pull in a new major untested
+# (#60). Raising one is a deliberate PR that runs the suite on the new version.
+pandas>=2.0,<4
+matplotlib>=3.8,<4
+yfinance>=1.4,<2
+curl_cffi>=0.7,<1
+requests>=2.31,<3
 tzdata>=2024.1
