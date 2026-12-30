@@ -217,6 +217,33 @@ def holiday_name(d: date):
     return holidays(d.year).get(d)
 
 
+# the fixed-date holidays, by name, as (month, day): the ones the weekend rule
+# can move to a Friday or a Monday
+_FIXED_DATE = {"New Year's Day": (1, 1), "Juneteenth": (6, 19),
+               "Independence Day": (7, 4), "Christmas Day": (12, 25)}
+
+
+def display_name(d: date, name: str) -> str:
+    """The holiday name as a person should read it for closure day d.
+
+    holidays() keys a fixed-date holiday on its OBSERVED day, so in 2027 the
+    Christmas closure is Fri Dec 24 under the plain name "Christmas Day".
+    Printed as is, the card read "Tomorrow is Christmas Day" on Dec 23. When
+    the closure is not the holiday's own date this says so (#250)."""
+    md = _FIXED_DATE.get(name)
+    if not md:
+        return name
+    try:
+        real = date(d.year, *md)
+    except (TypeError, ValueError):
+        return name
+    if real == d:
+        return name
+    # Dec 31 never observes the next Jan 1 (holidays() drops that case), so
+    # the real date is always in the same year as the closure
+    return f"{name} (observed, the holiday itself falls on {real:%A})"
+
+
 def is_holiday(d: date) -> bool:
     return holiday_name(d) is not None
 

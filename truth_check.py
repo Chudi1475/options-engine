@@ -42,10 +42,23 @@ def osi_symbol(ticker: str, expiry: str, right: str, strike: float) -> str:
     return f"{root}{ymd}{right}{int(round(strike * 1000)):08d}"
 
 
+def session_window_utc(day: str):
+    """(start, end) as UTC ISO strings for one ET session: 9:30 ET to the
+    day's real close plus 5 minutes. Built in ET so it follows DST; a fixed
+    13:30Z-20:05Z window is 8:30-3:05 ET in winter and drops the last hour."""
+    import market_calendar
+    from datetime import date, time, timezone
+    d = date.fromisoformat(day)
+    open_et = datetime.combine(d, time(9, 30), tzinfo=ET)
+    close_et = (datetime.combine(d, market_calendar.session_close(d), tzinfo=ET)
+                + timedelta(minutes=5))
+    z = lambda t: t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return z(open_et), z(close_et)
+
+
 def fetch_day_bars(symbol: str, day: str):
     """Real 1-min OHLCV trade bars for one contract, ET index. Prints cost."""
-    start = f"{day}T13:30:00Z"
-    end = f"{day}T20:05:00Z"
+    start, end = session_window_utc(day)
     params = {"dataset": "OPRA.PILLAR", "symbols": symbol, "schema": "ohlcv-1m",
               "stype_in": "raw_symbol", "start": start, "end": end}
     try:
@@ -99,6 +112,85 @@ def compare(label: str, ours, real):
           f"(we were {diff:+.0f}% off)")
 
 
+# the final-exit reasons that can only happen at the bell of the expiry day
+_EXPIRY_REASONS = ("expiry close", "expired")
+
+
+def _leg_day(p, leg: dict, final: bool):
+    """The ET date a half or final exit happened on, or None when unknown.
+
+    Rows written since #254 carry the leg's own "date". Older rows record a
+    time only, so their day is known just for a same-day trade (every leg is
+    on the entry day) or an expiry-type final exit (always at the bell of the
+    expiry date); anything else on a multi-day trade stays unknown (#248)."""
+    if leg.get("date"):
+        return str(leg["date"])
+    if str(p.expiry) == str(p.date):
+        return str(p.date)
+    if final and str(leg.get("reason") or "").startswith(_EXPIRY_REASONS):
+        return str(p.expiry)
+    return None
+
+
+def check_position(p, fetch=None) -> bool:
+    """Compare one position's tracked prices with real prints. Returns False
+    when no bars came back for its entry day.
+
+    Each leg is compared only against the bars of the day it happened on
+    (_leg_day); a leg whose day is unknown is named and skipped, never priced
+    against the wrong day's bars (#248)."""
+    fetch = fetch or fetch_day_bars
+    sym = osi_symbol(p.ticker, p.expiry, p.right, p.strike)
+    print(f"{p.date}  {p.ticker} {p.strike:g} {p.direction.upper()} "
+          f"(exp {p.expiry})  [{sym.strip()}]")
+    bars = fetch(sym, p.date)
+    if bars is None:
+        print("  no real data returned (too recent or symbol gap) — "
+              "try again after the close.\n")
+        return False
+    cache = {str(p.date): bars}
+
+    def bars_for(day):
+        if day not in cache:
+            cache[day] = fetch(sym, day)
+        return cache[day]
+
+    def price_leg(leg, day):
+        b = bars_for(day)
+        return real_price_at(b, day, leg["time"]) if b is not None else None
+
+    re_entry = real_price_at(bars, p.date, p.time_et)
+    compare(f"entry {p.time_et[:5]} ({p.entry_source})", p.entry_mid, re_entry)
+    if p.half_exit:
+        label = f"sell-half {p.half_exit['time'][:5]}"
+        day = _leg_day(p, p.half_exit, final=False)
+        if day is None:
+            print(f"  {label}: exit day not recorded, not compared")
+        else:
+            if day != str(p.date):
+                label += f" on {day}"
+            compare(label, p.half_exit["mark"], price_leg(p.half_exit, day))
+    re_exit = None
+    if p.final_exit:
+        label = f"{p.final_exit['reason']} {p.final_exit['time'][:5]}"
+        day = _leg_day(p, p.final_exit, final=True)
+        if day is None:
+            print(f"  {label}: exit day not recorded, not compared")
+        else:
+            if day != str(p.date):
+                label += f" on {day}"
+            re_exit = price_leg(p.final_exit, day)
+            compare(label, p.final_exit["mark"], re_exit)
+    # what the whole trade really did, real prices only, both ends on a known day
+    if re_entry and re_exit:
+        print(f"  real-world move entry->final exit: "
+              f"{(re_exit / re_entry - 1) * 100:+.0f}% "
+              f"(bot's tracked result: {p.final_pnl_pct:+.0f}% weighted)")
+    print()
+    return True
+
+
+
 def main():
     if not KEY:
         sys.exit("DATABENTO_API_KEY not set in .env")
@@ -114,32 +206,8 @@ def main():
     for p in book.positions:
         if p.final_pnl_pct is None:
             continue
-        sym = osi_symbol(p.ticker, p.expiry, p.right, p.strike)
-        print(f"{p.date}  {p.ticker} {p.strike:g} {p.direction.upper()} "
-              f"(exp {p.expiry})  [{sym.strip()}]")
-        bars = fetch_day_bars(sym, p.date)
-        if bars is None:
-            print("  no real data returned (too recent or symbol gap) — "
-                  "try again after the close.\n")
-            continue
-        compare(f"entry {p.time_et[:5]} ({p.entry_source})", p.entry_mid,
-                real_price_at(bars, p.date, p.time_et))
-        if p.half_exit:
-            compare(f"sell-half {p.half_exit['time'][:5]}", p.half_exit["mark"],
-                    real_price_at(bars, p.date, p.half_exit["time"]))
-        if p.final_exit:
-            compare(f"{p.final_exit['reason']} {p.final_exit['time'][:5]}",
-                    p.final_exit["mark"],
-                    real_price_at(bars, p.date, p.final_exit["time"]))
-        # what the whole trade really did, real prices only
-        re_entry = real_price_at(bars, p.date, p.time_et)
-        re_exit = real_price_at(bars, p.date, (p.final_exit or {}).get("time", "16:00:00"))
-        if re_entry and re_exit:
-            print(f"  real-world move entry->final exit: "
-                  f"{(re_exit / re_entry - 1) * 100:+.0f}% "
-                  f"(bot's tracked result: {p.final_pnl_pct:+.0f}% weighted)")
-        print()
-        checked += 1
+        if check_position(p):
+            checked += 1
     # pre-book alerts worth checking (the position book started 6/12)
     LEGACY = [{"date": "2026-06-11", "ticker": "SPX", "right": "C",
                "strike": 7300.0, "expiry": "2026-06-11", "time": "09:50:03"}]

@@ -20,7 +20,7 @@ on top of this.
 import re
 import time as time_mod
 import xml.etree.ElementTree as ETree
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import requests
@@ -68,10 +68,10 @@ HOT_WORDS = re.compile(
 # texts, three of them one Canada-tariff story told three ways and one a
 # Medicare opinion column that said "bankrupt".
 MACRO_HOT = re.compile(
-    r"war|invasion|missile|nuclear|air ?strike|escalat"
+    r"\bwar\b|invasion|missile|nuclear|air ?strike|escalat"
     r"|tariff|sanction|export (?:ban|curb|control|rule)|chip ban"
     r"|halts? trading|trading halt|circuit breaker|plunge|crash"
-    r"|emergency (?:meeting|rate)|rate (?:cut|hike|decision)|fed"
+    r"|emergency (?:meeting|rate)|rate (?:cut|hike|decision)|\bfed\b"
     r"|government shutdown|debt ceiling|sovereign default",
     re.IGNORECASE)
 
@@ -227,9 +227,22 @@ def all_hot_healthy(watchlist: dict, ttl=CACHE_SECONDS):
     return out, all_ok
 
 
+# ticker -> why its last earnings lookup failed. A failed lookup returns the
+# same None as "nothing scheduled", so this is the only place the difference
+# survives. Cleared by the next lookup that works.
+_earnings_errors = {}
+
+
+def earnings_lookup_error(ticker: str):
+    """Why the last earnings lookup for `ticker` failed, or None if it worked
+    (or was never tried). Read-only: it changes no answer and no alert."""
+    return _earnings_errors.get(ticker)
+
+
 def next_earnings(ticker: str):
     """Next scheduled earnings date for a stock, or None (indexes and ETFs
-    have none)."""
+    have none). None also comes back when the lookup failed; see
+    earnings_lookup_error."""
     if ticker.startswith("^") or ticker.upper() in NO_EARNINGS:
         return None
 
@@ -247,8 +260,10 @@ def next_earnings(ticker: str):
             try:
                 df = t.get_earnings_dates(limit=8)
                 dates = [d.date() for d in df.index]
-            except Exception:
+            except Exception as e:
+                _earnings_errors[ticker] = f"{type(e).__name__}: {e}"[:160]
                 return []
+        _earnings_errors.pop(ticker, None)
         today = _today()
         future = sorted(d for d in dates if d >= today)
         return future[:1]

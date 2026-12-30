@@ -28,7 +28,7 @@ from pathlib import Path
 
 import config
 import strategy_spec
-from positions import PositionBook, stamped_stop, valid_bracket
+from positions import PositionBook, mark_text, stamped_stop, valid_bracket
 
 REPORTS_DIR = Path(__file__).parent / "reports"
 
@@ -85,14 +85,16 @@ def setup_record(book: PositionBook, ticker: str, direction: str):
     count of those is returned so the card can say so out loud. Returns None
     when nothing has closed yet."""
     key = f"{ticker}:{direction}"
-    closed = [p for p in book.closed() if p.setup_key() == key]
+    # settled(), not closed(): closed() already drops the ungraded trades, so
+    # counting from it made "ungraded" always 0 (issue #56)
+    closed = [p for p in book.settled() if p.setup_key() == key]
     graded = [p for p in closed if p.final_pnl_pct is not None]
-    if not graded:
+    if not closed:
         return None
     wins = sum(1 for p in graded if p.final_pnl_pct > 0)
     return {"trades": len(graded), "wins": wins,
-            "win_rate": 100.0 * wins / len(graded),
-            "first_date": min(p.date for p in graded),
+            "win_rate": 100.0 * wins / len(graded) if graded else None,
+            "first_date": min(p.date for p in (graded or closed)),
             "ungraded": len(closed) - len(graded)}
 
 
@@ -139,7 +141,7 @@ def live_gate(book: PositionBook, ticker: str, direction: str):
 def all_setup_records(book: PositionBook) -> dict:
     """Every setup's running record, keyed by setup key, for the daily retally."""
     out = {}
-    for key in sorted({p.setup_key() for p in book.closed()}):
+    for key in sorted({p.setup_key() for p in book.settled()}):
         ticker, _, direction = key.partition(":")
         record = setup_record(book, ticker, direction)
         if record:
@@ -220,11 +222,24 @@ def weekly_report(book: PositionBook, backtest_old, backtest_new,
     week = [p for p in closed
             if monday <= date.fromisoformat(p.date) <= friday]
     still_open = [p for p in book.positions if p.state != "closed"]
+    # settled with no price ever seen: not in closed(), but the alert DID go
+    # out, so the week must not read as "nothing passed the filter" (#234)
+    unpriced = [p for p in book.settled() if p.final_pnl_pct is None
+                and monday <= date.fromisoformat(p.date) <= friday]
+    n_unp = len(unpriced)
+    unp_txt = (f"{n_unp} more closed without a price ever being seen and "
+               f"{'is' if n_unp == 1 else 'are'} left out of these numbers."
+               if n_unp else "")
 
     lines = [f"📊 WEEKLY SCOREBOARD, week of {_fmt_d(monday)}-{_fmt_d(friday)}", ""]
     add = lines.append
 
-    if not week:
+    if not week and n_unp:
+        add(f"Signals this week: {n_unp}, none with a graded result. "
+            f"{'It' if n_unp == 1 else 'All of them'} closed without a price "
+            "ever being seen, so there is no win or loss to count. Your "
+            "broker shows the real outcome.")
+    elif not week:
         add("Signals this week: 0. Nothing passed the filter. Sitting out "
             "was the trade. No text = no trade, and that's working as designed.")
     else:
@@ -232,8 +247,16 @@ def weekly_report(book: PositionBook, backtest_old, backtest_new,
         add(f"Signals this week: {s['trades']} "
             f"({sum(1 for p in week if p.final_pnl_pct > 0)} wins, "
             f"{sum(1 for p in week if p.final_pnl_pct <= 0)} losses)")
-        add(f"Average win: {s['avg_win_pct']:+.0f}% | "
-            f"Average loss: {s['avg_loss_pct']:+.0f}%")
+        if unp_txt:
+            add(unp_txt)
+        # _stats reports 0.0 for a side with no trades; on this card that
+        # read as a real "+0%" average. A week with no losses has none.
+        n_win = sum(1 for p in week if p.final_pnl_pct > 0)
+        win_txt = (f"{s['avg_win_pct']:+.0f}%" if n_win
+                   else "n/a (no wins)")
+        loss_txt = (f"{s['avg_loss_pct']:+.0f}%" if n_win < len(week)
+                    else "n/a (no losses)")
+        add(f"Average win: {win_txt} | Average loss: {loss_txt}")
         peaks = [p.mfe_pct for p in week if p.mfe_pct is not None]
         if peaks:
             avg_peak = sum(peaks) / len(peaks)
@@ -283,7 +306,7 @@ def weekly_report(book: PositionBook, backtest_old, backtest_new,
         add("")
         add("Still open: " + ", ".join(
             f"{p.ticker} {p.strike:g} {p.direction}"
-            f" ({(p.last_mark_pct if p.last_mark_pct is not None else 0):+.0f}%)"
+            f" ({mark_text(p)})"
             for p in still_open))
     add("")
 
@@ -308,7 +331,12 @@ def weekly_report(book: PositionBook, backtest_old, backtest_new,
                 f"{config.LIVE_STATS_MIN_TOTAL} signals "
                 f"({s_all['trades']} so far).")
     add("")
-    add("Same plan Monday: wait for the text, honor the exits. No trade is forced.")
+    # the next real session: four Mondays a year are market holidays (#230)
+    import market_calendar
+    nxt = market_calendar.day_reference(
+        market_calendar.next_trading_day(today), today)
+    add(f"Same plan {nxt}: wait for the text, honor the exits. "
+        "No trade is forced.")
     return "\n".join(lines)
 
 
