@@ -262,7 +262,11 @@ def next_earnings(ticker: str):
                 dates = [d.date() for d in df.index]
             except Exception as e:
                 _earnings_errors[ticker] = f"{type(e).__name__}: {e}"[:160]
-                return []
+                # raise, don't return []: _cached then keeps the last good
+                # date ("stale beats blind") and retries next call, instead of
+                # storing the failure as a fresh "no earnings" for 30 minutes
+                # (#108)
+                raise
         _earnings_errors.pop(ticker, None)
         today = _today()
         future = sorted(d for d in dates if d >= today)
