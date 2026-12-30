@@ -59,6 +59,18 @@ ALERTS_FILE = config.ALERTS_JSONL
 SETTLE_AFTER = time(16, 12)
 
 
+def settle_after(d) -> time:
+    """SETTLE_AFTER for that day: twelve minutes after its close, when the
+    session loop has stopped and can no longer contradict a settle. 13:12 on a
+    half day, the same moment scanner.session_end_for ends that day's loop
+    (#189)."""
+    try:
+        close = market_calendar.session_close(d)
+    except (AttributeError, TypeError, ValueError):
+        return SETTLE_AFTER
+    return SETTLE_AFTER if close != market_calendar.EARLY_CLOSE else time(13, 12)
+
+
 def et_now():
     return datetime.now(ET)
 
@@ -415,7 +427,7 @@ def main(require_date=None):
     # the 16:05 recap during a bell-time feed outage can never text a grade
     # the still-running monitoring loop contradicts minutes later.
     now = et_now()
-    if session < now.date() or now.time() >= SETTLE_AFTER:
+    if session < now.date() or now.time() >= settle_after(now.date()):
         book.settle_overdue(session, now, save=False)
     pos_today = book.for_date(session)
     graded = set()
