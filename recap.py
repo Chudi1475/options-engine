@@ -306,6 +306,44 @@ def next_session_word(session) -> str:
     return word[:1].upper() + word[1:]
 
 
+def carried_lines(book, session) -> list:
+    """Trades alerted on an EARLIER day that closed on `session`, or are still
+    open into it. OUR ALERTS TODAY lists only alerts texted today, so a weekly
+    alerted Monday and given back Wednesday was never in any day's recap; its
+    entry day said STILL OPEN and nothing ever followed (#256).
+
+    The close day comes from the final exit's own "date" (#254). A row from
+    before that has no exit date and is left out rather than placed on a guessed
+    day, the same rule truth_check follows (#248)."""
+    day = str(session)
+    closed, still = [], []
+    for p in book.positions:
+        if not p.date or str(p.date) >= day:
+            continue
+        if p.state == "closed":
+            if str((p.final_exit or {}).get("date") or "") == day:
+                closed.append(p)
+        else:
+            still.append(p)
+    lines = []
+    if closed:
+        lines += ["", "CARRIED OVER, CLOSED TODAY:"]
+        for p in closed:
+            verdict, story = position_story(p)
+            when = pd.Timestamp(p.date).strftime("%a")
+            head = (f"{'[PAPER] ' if p.paper else ''}{p.ticker} {p.strike:g} "
+                    f"{p.direction.upper()} (texted {when} {_t(p.time_et)}): ")
+            head += verdict if verdict.startswith("NOT GRADED") \
+                else f"WE WERE {verdict}"
+            lines += ["", head, story]
+    if still:
+        lines += ["", "STILL OPEN FROM EARLIER: " + ", ".join(
+            f"{p.ticker} {p.strike:g} {p.direction} "
+            f"(texted {pd.Timestamp(p.date):%a}, {poslib.mark_text(p)})"
+            for p in still)]
+    return lines
+
+
 def retally_lines(book, session=None) -> list:
     """The daily retally's lines (empty when nothing has settled)."""
     lines = []
@@ -439,6 +477,7 @@ def main(require_date=None):
     # The daily retally. Owner instruction 2026-09-16: at the end of the day,
     # add up what we took and what hit, per setup, so the next alert on that
     # same ticker carries a denominator that already includes today.
+    lines += carried_lines(book, session)
     lines += retally_lines(book, session)
 
     lines.append("")
