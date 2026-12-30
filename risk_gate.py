@@ -203,8 +203,14 @@ def upcoming_events(currencies, within_hours: int = 24, high_only: bool = True):
     return out
 
 
-def market_stress_check(include_gap: bool):
-    """(mode, reasons) from VIX level and the overnight gap."""
+def market_stress_check(include_gap: bool, today: date = None):
+    """(mode, reasons) from VIX level and the overnight gap.
+
+    The gap is read only from a daily frame whose last bar is TODAY in ET. At
+    9:31 Yahoo may not have published today's row yet, and iloc[-1] was then
+    yesterday's bar: yesterday's open against the day before's close, stated
+    on the card as today's overnight gap (#55). A missing or stale read adds a
+    reason line, like the VIX read above, instead of passing silently."""
     mode, reasons = "green", []
     vix_now = None
     try:
@@ -223,12 +229,21 @@ def market_stress_check(include_gap: bool):
     if include_gap:
         try:
             spx = fetch_daily("^GSPC", "10d")
-            gap = (float(spx["Open"].iloc[-1]) / float(spx["Close"].iloc[-2]) - 1) * 100
-            if abs(gap) >= GAP_YELLOW:
-                mode = _worse(mode, "yellow")
-                reasons.append(f"big overnight gap ({gap:+.1f}%)")
+            day = today or datetime.now(ET).date()
+            if spx is None or len(spx) < 2:
+                reasons.append("couldn't read the overnight gap")
+            elif spx.index[-1].date() != day:
+                reasons.append("overnight gap not available yet (today's "
+                               "opening bar isn't published)")
+            else:
+                gap = (float(spx["Open"].iloc[-1])
+                       / float(spx["Close"].iloc[-2]) - 1) * 100
+                if abs(gap) >= GAP_YELLOW:
+                    mode = _worse(mode, "yellow")
+                    reasons.append(f"big overnight gap ({gap:+.1f}%)")
         except Exception:
-            pass
+            gap = None
+            reasons.append("couldn't read the overnight gap")
     return mode, reasons, vix_now, gap
 
 
