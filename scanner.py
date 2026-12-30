@@ -2212,6 +2212,29 @@ class Service:
         except (TypeError, ValueError):
             return False
 
+    GAP_RECHECK_S = 120
+
+    def maybe_recheck_gap(self, now: datetime):
+        """Re-run the morning risk check until the overnight gap is read.
+
+        At 9:31 Yahoo may not have published today's SPX bar yet, and the
+        risk gate then says the gap is unavailable. Without this the day ran
+        on that gap-less reading. Retried every GAP_RECHECK_S while the entry
+        window is open, after the morning card went out. The news check is
+        cached per day, so a retry costs only the free VIX and SPX reads; a
+        day that turns riskier is announced by morning_report's UPDATE path."""
+        if (self.dry or self.morning_sent_for != now.date()
+                or now.time() > self.cfg.entry_end):
+            return
+        cached = config.state_get("risk_auto") or {}
+        if cached.get("date") != str(now.date()) or cached.get("gap"):
+            return
+        last = getattr(self, "_gap_recheck_at", None)
+        if last is not None and (now - last).total_seconds() < self.GAP_RECHECK_S:
+            return
+        self._gap_recheck_at = now
+        self.morning_report(now)
+
     def morning_report(self, now: datetime, include_gap: bool = True,
                        premarket: bool = False):
         today = now.date()
@@ -2229,9 +2252,15 @@ class Service:
                 and bool(cached.get("gap", False)) >= include_gap:
             mode, reason = cached["mode"], cached["reason"]
         else:
-            mode, reason = risk_gate.risk_mode(include_gap=include_gap)
-            config.state_set("risk_auto", {"date": str(today), "mode": mode,
-                                           "reason": reason, "gap": include_gap})
+            detail = {}
+            mode, reason = risk_gate.risk_mode(include_gap=include_gap,
+                                               detail=detail)
+            # "gap" means the gap was really READ, not merely asked for: a
+            # 9:31 check that found no bar for today yet must not be cached
+            # as gap-checked for the whole day (maybe_recheck_gap retries it)
+            config.state_set("risk_auto", {
+                "date": str(today), "mode": mode, "reason": reason,
+                "gap": bool(include_gap and detail.get("gap_read", True))})
         prev = self.mode if self.morning_sent_for == today else None
         self.mode, self.mode_reason = mode, reason
         if premarket:
@@ -5334,6 +5363,7 @@ class Service:
                     if now.time() >= MONITOR_START:
                         self._guarded("position monitor",
                                       self.monitor_positions, now)
+                    self._guarded("gap recheck", self.maybe_recheck_gap, now)
                     self.maybe_catalyst_watch(now)
                     self.flush_pending_bg()
                     self.handle_commands()
