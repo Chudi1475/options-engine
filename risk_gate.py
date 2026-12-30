@@ -307,17 +307,40 @@ def anthropic_news_check(today: date):
     return None
 
 
-def risk_mode(include_gap: bool = True):
-    """Today's (mode, reason). Manual /risk override wins outright."""
+_news_day = {}   # {date: verdict}, one paid news check per session day
+
+
+def _news_for(today: date):
+    """anthropic_news_check at most once per day per process. risk_mode is
+    re-run in the morning until the overnight gap can be read, and each
+    re-run must not bill another web search."""
+    if today not in _news_day:
+        _news_day.clear()
+        _news_day[today] = anthropic_news_check(today)
+    return _news_day[today]
+
+
+def risk_mode(include_gap: bool = True, detail: dict = None):
+    """Today's (mode, reason). Manual /risk override wins outright.
+
+    Pass a dict as `detail` to learn whether the overnight gap was actually
+    read: detail["gap_read"] is False when include_gap was asked for but the
+    gap was unavailable, so the caller can try again later that morning."""
     today = datetime.now(ET).date()
+    if detail is not None:
+        detail["gap_read"] = False
 
     override = config.state_get("risk_override")
     if override and override.get("date") == str(today):
         why = override.get("reason") or "manual override"
+        if detail is not None:
+            detail["gap_read"] = True  # the owner's mode stands; nothing to retry
         return override["mode"], f"{why} (set by hand with /risk)"
 
     mode, reasons = calendar_check(today)
     s_mode, s_reasons, vix_now, gap = market_stress_check(include_gap)
+    if detail is not None:
+        detail["gap_read"] = gap is not None
     mode = _worse(mode, s_mode)
     reasons += s_reasons
 
@@ -326,7 +349,7 @@ def risk_mode(include_gap: bool = True):
         mode = _worse(mode, "yellow")
         reasons.append(f"event list: {manual_event}")
 
-    news = anthropic_news_check(today)
+    news = _news_for(today)
     if news is None and os.environ.get("ANTHROPIC_API_KEY"):
         # the key exists but the check did not run (spending policy, billing
         # hold, or a refusal). A day with an unchecked blind spot is not "all
