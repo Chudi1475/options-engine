@@ -236,6 +236,9 @@ def step(pos: Position, now: datetime, mark: float, mark_source: str,
     """
     events = []
     ts = now.strftime("%H:%M:%S")
+    # the leg's own ET date: a multi-day position can exit on a later day than
+    # it opened, and a time alone cannot say which (#254)
+    day = now.date().isoformat()
     pct = round(pos.pct_of(mark), 2)
     # effective P&L% for decisions: the mark ratio when comparable, else the
     # model-to-model estimate (fall back to the mark only if no estimate exists)
@@ -263,13 +266,13 @@ def step(pos: Position, now: datetime, mark: float, mark_source: str,
         # deploy that moves STOP_PCT cannot sell a trade the old stop was holding
         stop = stop_level(pos)
         if stop_trigger <= stop:
-            pos.final_exit = {"time": ts, "pct": eff, "mark": mark, "reason": "stop"}
+            pos.final_exit = {"date": day, "time": ts, "pct": eff, "mark": mark, "reason": "stop"}
             pos.final_pnl_pct = pos.weighted_final(eff)
             pos.state = "closed"
             events.append({"type": "stop", "pct": eff, "source": mark_source,
                            "stop_pct": stop})
         elif pos.state == "open" and comparable and pct >= config.TP_HALF_PCT:
-            pos.half_exit = {"time": ts, "pct": pct, "mark": mark}
+            pos.half_exit = {"date": day, "time": ts, "pct": pct, "mark": mark}
             pos.state = "half_sold"
             events.append({"type": "sell_half", "pct": pct, "source": mark_source})
         elif pos.state == "half_sold" and comparable:
@@ -280,7 +283,7 @@ def step(pos: Position, now: datetime, mark: float, mark_source: str,
             # captures the big continuation days the old flip trail cut short.
             peak = pos.mfe_pct if pos.mfe_pct is not None else pct
             if pct <= peak - config.RUNNER_GIVEBACK_PCT:
-                pos.final_exit = {"time": ts, "pct": pct, "mark": mark,
+                pos.final_exit = {"date": day, "time": ts, "pct": pct, "mark": mark,
                                   "reason": "runner give-back"}
                 pos.final_pnl_pct = pos.weighted_final(pct)
                 pos.state = "closed"
@@ -309,7 +312,7 @@ def step(pos: Position, now: datetime, mark: float, mark_source: str,
 
     if expires_today and now.time() >= close_t(now.date()):
         if pos.state != "closed":
-            pos.final_exit = {"time": ts, "pct": eff, "mark": mark,
+            pos.final_exit = {"date": day, "time": ts, "pct": eff, "mark": mark,
                               "reason": "expiry close"}
             pos.final_pnl_pct = pos.weighted_final(eff)
             pos.state = "closed"
@@ -549,15 +552,20 @@ class PositionBook:
             ts = close_t(p.expires_on()).strftime("%H:%M:%S")
         except (TypeError, ValueError):
             ts = "16:00:00"
+        try:
+            day = p.expires_on().isoformat()   # the settle is as of that bell
+        except (TypeError, ValueError, AttributeError):
+            day = None
         if p.state != "closed":
             if p.last_mark_pct is None:  # no price ever seen -> ungraded
                 p.final_exit = {
-                    "time": ts, "pct": None,
+                    "date": day, "time": ts, "pct": None,
                     "mark": p.last_mark if p.last_mark is not None else p.entry_mid,
                     "reason": "expired untracked (no price ever seen; not graded)"}
                 p.final_pnl_pct = None
             else:
-                p.final_exit = {"time": ts, "pct": p.last_mark_pct, "mark": p.last_mark,
+                p.final_exit = {"date": day, "time": ts, "pct": p.last_mark_pct,
+                                "mark": p.last_mark,
                                 "reason": "expired (bot offline at close; last known price)"}
                 p.final_pnl_pct = p.weighted_final(p.last_mark_pct)
             p.state = "closed"
