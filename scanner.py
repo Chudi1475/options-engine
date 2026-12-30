@@ -3377,22 +3377,41 @@ class Service:
             return None
 
     def gap_up_pct(self, now: datetime):
-        """SPX open vs yesterday's close, computed once per day (cached).
-        Returns the gap in percent, or None if it can't be read."""
+        """SPX open vs yesterday's close, in percent, or None if it can't be
+        read. A good read is cached for the day; a failed one is NOT (#107).
+
+        yfinance does not raise on a failed download: it returns an empty
+        frame. That used to cache (today, None), and every later scan that day
+        read "no gap", so one throttle at the first scan switched the gap-up
+        skip rule off until tomorrow with no log line. Now a failure is logged
+        once per day and retried on the next scan, the way
+        quotes._expirations refuses to cache an empty result. A frame whose
+        last daily bar is not today (published before today's open) is a
+        failed read too: its "open" is yesterday's."""
         cache = getattr(self, "_gap_cache", None)
         if cache and cache[0] == now.date():
             return cache[1]
-        gap = None
+        gap, why = None, ""
         try:
             spx = yf.download("^GSPC", period="2d", interval="1d",
                               progress=False, auto_adjust=False)
-            if hasattr(spx.columns, "levels"):
+            if spx is not None and hasattr(spx.columns, "levels"):
                 spx.columns = spx.columns.get_level_values(0)
-            if spx is not None and len(spx) >= 2:
+            if spx is None or len(spx) < 2:
+                why = f"{0 if spx is None else len(spx)} daily bars came back"
+            elif spx.index[-1].date() != now.date():
+                why = f"latest daily bar is {spx.index[-1].date()}, not today"
+            else:
                 gap = (float(spx["Open"].iloc[-1])
                        / float(spx["Close"].iloc[-2]) - 1) * 100
         except Exception as e:
-            print(f"{now:%H:%M:%S} gap check failed (rule skipped): {e}")
+            why = str(e)
+        if gap is None:
+            if getattr(self, "_gap_fail_logged", None) != now.date():
+                self._gap_fail_logged = now.date()
+                print(f"{now:%H:%M:%S} gap check failed ({why}); the gap-up "
+                      "rule is not applied to this scan, retrying next scan")
+            return None
         self._gap_cache = (now.date(), gap)
         return gap
 
