@@ -66,6 +66,19 @@ tasks (step 0 above).
 Updating later: make changes locally, run `railway up --detach` again.
 The volume keeps positions.json and state.json across deploys.
 
+Recording which code made each decision: every recorded alert carries the
+commit it ran on. `railway up` does not upload `release_manifest.json`
+(it is gitignored) and does not set Railway's own commit variable, so set it
+yourself on each deploy, e.g. in PowerShell:
+
+```powershell
+railway variables --set "SOURCE_COMMIT=$(git rev-parse HEAD)"
+```
+
+A GitHub-connected Railway deploy sets `RAILWAY_GIT_COMMIT_SHA` on its own
+and needs nothing. With neither, the log says so once at the first recorded
+alert.
+
 Notes:
 - `railway.json` already tells Railway how to run the bot
   (`python -u scanner.py --daemon`, restart on crash, no web port needed).
