@@ -715,10 +715,10 @@ def help_card() -> str:
         "/status - risk mode, account, open positions right now",
         "/calls [ticker] - live call/put setup per stock (BUY type, strike, expiry)",
         "/signal <symbol> - clean trade ticket: BUY/SELL, entry, stop, targets "
-        "(e.g. /signal xauusd, /signal eurusd, /signal btc)",
+        "(e.g. /signal spy, /signal tsla, /signal qqq)",
         "/chart <symbol> - the ticket PLUS a candlestick chart with the price "
         "gap boxed (the 'Fair Value Gap'), the entry at the gap's halfway "
-        "point, and levels drawn on (e.g. /chart btc)",
+        "point, and levels drawn on (e.g. /chart spy)",
         "/ask <question> - deep mode: ask me anything, even outside trading, and "
         "I'll think it through and give you a real answer",
         "/gold · /fx [pair] - read on gold or a forex pair (price, momentum, news)",
