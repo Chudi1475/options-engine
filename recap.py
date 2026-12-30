@@ -21,7 +21,7 @@ import sys
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -29,7 +29,9 @@ import yfinance as yf
 
 import config
 import live_params
+import market_calendar
 import positions as poslib
+import storage_io
 import strategy_spec
 import telegram
 from backtest import SLIPPAGE, bs_price, realized_vol
@@ -125,11 +127,13 @@ def position_story(p):
                 "it settled without a grade instead of an invented result. "
                 "Your broker shows the real outcome." + est_note)
     if p.state != "closed":
-        cur = p.last_mark_pct if p.last_mark_pct is not None else 0.0
         # name this trade's own stop: it can differ from the live setting
         # the closing line quotes, and a trade already past that number must
         # not read like a stop the bot missed
-        return (f"STILL OPEN ({cur:+.0f}% so far)",
+        so_far = poslib.mark_text(p)
+        if p.last_mark_pct is not None:
+            so_far += " so far"
+        return (f"STILL OPEN ({so_far})",
                 "This one doesn't expire today. I'm still watching it and "
                 "will text the exits as they come. Its hard stop is "
                 f"{poslib.stop_level(p):g}%." + est_note)
@@ -139,7 +143,17 @@ def position_story(p):
     reason = (p.final_exit or {}).get("reason", "")
     exit_t = (p.final_exit or {}).get("time", p.time_et)
 
-    if reason == "stop":
+    if reason == "stop" and p.half_exit:
+        # the runner was stopped AFTER half was banked: say both legs and the
+        # whole trade, which can be a win, instead of a failure story (#226)
+        h = p.half_exit
+        stamp = poslib.stamped_stop(p)
+        hit = (f"the rest hit the {stamp:g}% stop" if stamp is not None
+               else "the rest hit its hard stop")
+        story = (f"We banked HALF at {h.get('pct', 0):+.0f}% at "
+                 f"{_t(h.get('time', p.time_et))}, then {hit} at "
+                 f"{_t(exit_t)}. Whole trade: {total:+.0f}%.")
+    elif reason == "stop":
         mins = _minutes_between(p.time_et, exit_t)
         if mins <= 30:
             why = ("the move flipped against us almost right away. Sometimes "
@@ -179,14 +193,26 @@ def position_story(p):
                      f"grade uses the last price it did see: "
                      f"{total:+.0f}%{h_note}. Your broker shows the exact "
                      "closing number.")
-        else:
+        elif str(p.expiry) == str(p.date):
             story = (f"It ran into the closing bell and was closed at "
                      f"{total:+.0f}%{h_note}. That's why the bot warns "
                      f"{config.EXPIRY_WARN_MINUTES} minutes before expiry: "
                      "same-day (0DTE) options don't get a tomorrow.")
+        else:
+            # a weekly held to its expiry is not a 0DTE; it just ran out of
+            # days (#258)
+            story = (f"It was still open at the closing bell on its expiry "
+                     f"day and was closed at {total:+.0f}%{h_note}. That's "
+                     f"why the bot warns {config.EXPIRY_WARN_MINUTES} minutes "
+                     "before expiry: an option has no next day once it "
+                     "expires.")
     else:
         story = f"Closed at {total:+.0f}% ({reason})."
-    tag = kelechi_tag(reason, banked_half=bool(p.half_exit)) if total > 0 else ""
+    # "trailed the rest" is only true when the runner was actually trailed
+    # out, never when it was stopped (#226) or closed at the bell (#240)
+    trailed = reason in ("runner give-back", "momentum flip")
+    tag = (kelechi_tag(reason, banked_half=bool(p.half_exit) and trailed)
+           if total > 0 else "")
     return verdict, story + tag + est_note
 
 
@@ -202,7 +228,10 @@ def grade_alert(rec, bars, daily_closes, bracket):
         return None, None
     sigma = realized_vol(daily_closes, session)
     right = "C" if rec["direction"] == "call" else "P"
-    expiry = alert_ts.replace(hour=16, minute=0).to_pydatetime()
+    # the 0DTE contract dies at the day's real bell (13:00 on a half day),
+    # as the live monitor already prices it; 16:00 gave it 3 phantom hours
+    bell = poslib.close_t(session)
+    expiry = alert_ts.replace(hour=bell.hour, minute=bell.minute).to_pydatetime()
     T0 = max((expiry - alert_ts.to_pydatetime()).total_seconds(), 0) / (365 * 24 * 3600)
     entry_prem = bs_price(rec["spot"], rec["strike"], T0, sigma, right) * (1 + SLIPPAGE)
     if entry_prem <= 0:
@@ -269,6 +298,82 @@ def market_story(spx_day):
         mood = "a sideways, choppy day"
     return (f"The S&P opened at {o:,.0f} and closed at {c:,.0f} ({move:+.1f}%), {mood}. "
             f"High of the day came at {hi_t} CT, low at {lo_t} CT.")
+
+
+def next_session_word(session) -> str:
+    """'Tomorrow', or the weekday of the next real session: Friday's recap
+    and the one before a holiday must not point at a closed day (#228)."""
+    if session is None:
+        return "Tomorrow"
+    try:
+        d = session if isinstance(session, date) else date.fromisoformat(str(session))
+        word = market_calendar.day_reference(
+            market_calendar.next_trading_day(d), d)
+    except (TypeError, ValueError):
+        return "Tomorrow"
+    return word[:1].upper() + word[1:]
+
+
+def carried_lines(book, session) -> list:
+    """Trades alerted on an EARLIER day that closed on `session`, or are still
+    open into it. OUR ALERTS TODAY lists only alerts texted today, so a weekly
+    alerted Monday and given back Wednesday was never in any day's recap; its
+    entry day said STILL OPEN and nothing ever followed (#256).
+
+    The close day comes from the final exit's own "date" (#254). A row from
+    before that has no exit date and is left out rather than placed on a guessed
+    day, the same rule truth_check follows (#248)."""
+    day = str(session)
+    closed, still = [], []
+    for p in book.positions:
+        if not p.date or str(p.date) >= day:
+            continue
+        if p.state == "closed":
+            if str((p.final_exit or {}).get("date") or "") == day:
+                closed.append(p)
+        else:
+            still.append(p)
+    lines = []
+    if closed:
+        lines += ["", "CARRIED OVER, CLOSED TODAY:"]
+        for p in closed:
+            verdict, story = position_story(p)
+            when = pd.Timestamp(p.date).strftime("%a")
+            head = (f"{'[PAPER] ' if p.paper else ''}{p.ticker} {p.strike:g} "
+                    f"{p.direction.upper()} (texted {when} {_t(p.time_et)}): ")
+            head += verdict if verdict.startswith("NOT GRADED") \
+                else f"WE WERE {verdict}"
+            lines += ["", head, story]
+    if still:
+        lines += ["", "STILL OPEN FROM EARLIER: " + ", ".join(
+            f"{p.ticker} {p.strike:g} {p.direction} "
+            f"(texted {pd.Timestamp(p.date):%a}, {poslib.mark_text(p)})"
+            for p in still)]
+    return lines
+
+
+def retally_lines(book, session=None) -> list:
+    """The daily retally's lines (empty when nothing has settled)."""
+    lines = []
+    import scoreboard
+    records = scoreboard.all_setup_records(book)
+    if records:
+        lines.append("")
+        lines.append("RUNNING RECORD, every closed trade we have tracked:")
+        for key, r in records.items():
+            ticker, _, direction = key.partition(":")
+            extra = (f", {r['ungraded']} more closed with no price"
+                     if r.get("ungraded") else "")
+            if not r["trades"]:
+                lines.append(f"  {ticker} {direction.upper()}: no graded result "
+                             f"yet, {r['ungraded']} closed with no price")
+                continue
+            lines.append(f"  {ticker} {direction.upper()}: hit {r['wins']} of "
+                         f"{r['trades']} since {r['first_date']} "
+                         f"({r['win_rate']:.0f} of 100){extra}")
+        lines.append(f"{next_session_word(session)}'s card on any of these "
+                     "carries these same numbers, today included.")
+    return lines
 
 
 def main(require_date=None):
@@ -380,23 +485,12 @@ def main(require_date=None):
     # The daily retally. Owner instruction 2026-09-16: at the end of the day,
     # add up what we took and what hit, per setup, so the next alert on that
     # same ticker carries a denominator that already includes today.
-    import scoreboard
-    records = scoreboard.all_setup_records(book)
-    if records:
-        lines.append("")
-        lines.append("RUNNING RECORD, every closed trade we have tracked:")
-        for key, r in records.items():
-            ticker, _, direction = key.partition(":")
-            extra = (f", {r['ungraded']} more closed with no price"
-                     if r.get("ungraded") else "")
-            lines.append(f"  {ticker} {direction.upper()}: hit {r['wins']} of "
-                         f"{r['trades']} since {r['first_date']} "
-                         f"({r['win_rate']:.0f} of 100){extra}")
-        lines.append("Tomorrow's card on any of these carries these same "
-                     "numbers, today included.")
+    lines += carried_lines(book, session)
+    lines += retally_lines(book, session)
 
     lines.append("")
-    lines.append(f"Tomorrow: same plan. Wait for the text, sell half at "
+    lines.append(f"{next_session_word(session)}: same plan. Wait for the "
+                 f"text, sell half at "
                  f"+{config.TP_HALF_PCT:g}%, let the rest run and sell when I say "
                  f"its gain dropped {config.RUNNER_GIVEBACK_PCT:g} points from "
                  f"its peak, and honor the {config.STOP_PCT:g}% stop.")
@@ -406,8 +500,10 @@ def main(require_date=None):
         return []
     errors = telegram.send(msg)
     print("Recap sent." if not errors else f"Errors: {errors}")
-    with config.ALERTS_LOG.open("a", encoding="utf-8") as f:
-        f.write(f"--- recap sent for {session}\n{msg}\n\n")
+    res = storage_io.append_text(config.ALERTS_LOG,
+                                 f"--- recap sent for {session}\n{msg}\n\n")
+    if not res.ok:
+        print(f"alerts.log line not saved ({res.status}: {res.error})")
     return errors
 
 

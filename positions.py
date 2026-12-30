@@ -19,9 +19,11 @@ honestly. A position closed by the new rules keeps getting marked until its
 old-rules shadow also closes — otherwise the comparison would be rigged.
 """
 
-import json
 import math
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import dataclass, field, fields
+# not called here: test_speed_fixes patches positions.asdict to prove save()
+# never deep-copies rows again, so the name has to exist on this module
+from dataclasses import asdict  # noqa: F401
 from datetime import date, datetime, time
 
 import config
@@ -170,6 +172,16 @@ def stamped_stop(pos):
     return None
 
 
+def mark_text(pos, digits: int = 0) -> str:
+    """The position's latest P&L% as card text, e.g. "+12%", or "no price
+    yet" before the bot has priced it once. last_mark_pct is None until the
+    first mark, and showing that as +0% claims a flat result nobody saw."""
+    pct = pos.last_mark_pct
+    if pct is None:
+        return "no price yet"
+    return f"{pct:+.{digits}f}%"
+
+
 def stop_level(pos) -> float:
     """The hard stop this position is judged under: its stamp. With no usable
     stamp it falls back to the live config rather than to no stop at all."""
@@ -224,6 +236,9 @@ def step(pos: Position, now: datetime, mark: float, mark_source: str,
     """
     events = []
     ts = now.strftime("%H:%M:%S")
+    # the leg's own ET date: a multi-day position can exit on a later day than
+    # it opened, and a time alone cannot say which (#254)
+    day = now.date().isoformat()
     pct = round(pos.pct_of(mark), 2)
     # effective P&L% for decisions: the mark ratio when comparable, else the
     # model-to-model estimate (fall back to the mark only if no estimate exists)
@@ -251,13 +266,13 @@ def step(pos: Position, now: datetime, mark: float, mark_source: str,
         # deploy that moves STOP_PCT cannot sell a trade the old stop was holding
         stop = stop_level(pos)
         if stop_trigger <= stop:
-            pos.final_exit = {"time": ts, "pct": eff, "mark": mark, "reason": "stop"}
+            pos.final_exit = {"date": day, "time": ts, "pct": eff, "mark": mark, "reason": "stop"}
             pos.final_pnl_pct = pos.weighted_final(eff)
             pos.state = "closed"
             events.append({"type": "stop", "pct": eff, "source": mark_source,
                            "stop_pct": stop})
         elif pos.state == "open" and comparable and pct >= config.TP_HALF_PCT:
-            pos.half_exit = {"time": ts, "pct": pct, "mark": mark}
+            pos.half_exit = {"date": day, "time": ts, "pct": pct, "mark": mark}
             pos.state = "half_sold"
             events.append({"type": "sell_half", "pct": pct, "source": mark_source})
         elif pos.state == "half_sold" and comparable:
@@ -268,7 +283,7 @@ def step(pos: Position, now: datetime, mark: float, mark_source: str,
             # captures the big continuation days the old flip trail cut short.
             peak = pos.mfe_pct if pos.mfe_pct is not None else pct
             if pct <= peak - config.RUNNER_GIVEBACK_PCT:
-                pos.final_exit = {"time": ts, "pct": pct, "mark": mark,
+                pos.final_exit = {"date": day, "time": ts, "pct": pct, "mark": mark,
                                   "reason": "runner give-back"}
                 pos.final_pnl_pct = pos.weighted_final(pct)
                 pos.state = "closed"
@@ -297,7 +312,7 @@ def step(pos: Position, now: datetime, mark: float, mark_source: str,
 
     if expires_today and now.time() >= close_t(now.date()):
         if pos.state != "closed":
-            pos.final_exit = {"time": ts, "pct": eff, "mark": mark,
+            pos.final_exit = {"date": day, "time": ts, "pct": eff, "mark": mark,
                               "reason": "expiry close"}
             pos.final_pnl_pct = pos.weighted_final(eff)
             pos.state = "closed"
@@ -531,16 +546,26 @@ class PositionBook:
         final_pnl_pct None so closed()/live_stats exclude it. save=False
         settles in memory only (the nightly review grades a settled view
         without touching positions.json)."""
-        ts = "16:00:00"
+        # that day's real bell, not a fixed 16:00: a half day closes at 13:00
+        # and the settle must not record a close that never happened (#246)
+        try:
+            ts = close_t(p.expires_on()).strftime("%H:%M:%S")
+        except (TypeError, ValueError):
+            ts = "16:00:00"
+        try:
+            day = p.expires_on().isoformat()   # the settle is as of that bell
+        except (TypeError, ValueError, AttributeError):
+            day = None
         if p.state != "closed":
             if p.last_mark_pct is None:  # no price ever seen -> ungraded
                 p.final_exit = {
-                    "time": ts, "pct": None,
+                    "date": day, "time": ts, "pct": None,
                     "mark": p.last_mark if p.last_mark is not None else p.entry_mid,
                     "reason": "expired untracked (no price ever seen; not graded)"}
                 p.final_pnl_pct = None
             else:
-                p.final_exit = {"time": ts, "pct": p.last_mark_pct, "mark": p.last_mark,
+                p.final_exit = {"date": day, "time": ts, "pct": p.last_mark_pct,
+                                "mark": p.last_mark,
                                 "reason": "expired (bot offline at close; last known price)"}
                 p.final_pnl_pct = p.weighted_final(p.last_mark_pct)
             p.state = "closed"
@@ -588,6 +613,12 @@ class PositionBook:
 
     def closed(self) -> list:
         return [p for p in self.positions if p.final_pnl_pct is not None]
+
+    def settled(self) -> list:
+        """Every position that closed, graded or not. closed() is the graded
+        subset everything statistical reads; this is for counting the ones
+        that closed without a price ever being seen (issue #56)."""
+        return [p for p in self.positions if p.state == "closed"]
 
     def for_date(self, day) -> list:
         return [p for p in self.positions if p.date == str(day)]

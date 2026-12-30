@@ -7,6 +7,7 @@ survive restarts without touching this file.
 """
 
 import json
+import math
 import os
 import threading
 from pathlib import Path
@@ -46,6 +47,37 @@ TP_HALF_PCT = _f("TP_HALF_PCT", 25.0)        # sell HALF when option is +25% ove
 # The name of this version, owner's pick, issue 9. One place, so the help
 # list, the health text and the boot log can never disagree about it.
 VERSION_NAME = "Sniper 2.0"
+
+
+def installed_versions(requirements=None) -> dict:
+    """{package: installed version} for every line of requirements.txt, read
+    from THIS interpreter (issue #61). The manifest records the machine that
+    built it; this is what is actually running. Never raises."""
+    import re
+    from importlib import metadata
+    path = requirements or (REPO_DIR / "requirements.txt")
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    out = {}
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name = re.split(r"[<>=!\[;\s]", line, maxsplit=1)[0].strip()
+        try:
+            out[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            out[name] = "not installed"
+    return out
+
+
+def versions_line() -> str:
+    """One startup log line: the dependency versions this process runs on."""
+    v = installed_versions()
+    return "Running on: " + (", ".join(f"{k} {v[k]}" for k in sorted(v))
+                             or "requirements.txt unreadable")
 
 DEFAULT_STOP_PCT = -50.0                     # owner decision, issue #3. Kept equal
                                              # to the literal on the next line,
@@ -207,6 +239,18 @@ def news_alerts_enabled() -> bool:
     A /catalysts command he types himself is a pull, not a push, so it still
     answers."""
     return os.environ.get("NEWS_ALERTS_ENABLED", "").strip().lower() \
+        in ("1", "true", "yes", "on")
+
+
+def catalyst_watch_enabled() -> bool:
+    """False (the default): the hourly catalyst watch does not even collect.
+
+    Read the same way as the other on/off switches here (1, true, yes, on,
+    any case, surrounding spaces ignored). It used to accept only the exact
+    word "true", so CATALYST_WATCH_ENABLED=1 or a value with a trailing space
+    left it silently off. It also stays off unless news alerts are on; that
+    rule lives in scanner.maybe_catalyst_watch."""
+    return os.environ.get("CATALYST_WATCH_ENABLED", "").strip().lower() \
         in ("1", "true", "yes", "on")
 
 
@@ -562,7 +606,9 @@ def state_get(key, default=None):
     return load_state().get(key, default)
 
 
-def state_set(key, value) -> None:
+def state_set(key, value) -> bool:
+    """Set one state key. Returns True only when the write landed, so a
+    command that confirms a change to a person can check it first."""
     # load -> mutate -> save is ONE critical section, and it now needs two
     # locks to be one. _STATE_LOCK is a threading.RLock: it serialises the
     # main loop against the news-watcher thread and says nothing whatever
@@ -573,34 +619,37 @@ def state_set(key, value) -> None:
         if not lk.held:
             print(f"state_set({key!r}): state.json is held by another writer "
                   f"({lk.why}); write skipped rather than raced")
-            return
+            return False
         try:
             s = load_state(strict=True)
         except _StateUnavailable as e:  # don't overwrite real state we can't read
             print(f"state_set({key!r}): state.json unreadable, write skipped: {e}")
-            return
+            return False
         s[key] = value
-        save_state(s)
+        return save_state(s)
 
 
-def state_update(key, fn, default=None) -> None:
+def state_update(key, fn, default=None) -> bool:
     """Atomic read-modify-write of one state key: fn(current) -> new value, with
     the whole get->modify->set under one lock. Use this (not state_get then
     state_set) whenever two threads mutate the same key — e.g. the main loop and
     the news-watcher both touching pending_sends — so neither loses the other's
-    update. Both locks, for the reason state_set names."""
+    update. Both locks, for the reason state_set names.
+
+    Returns True only when fn ran and the write landed, so a caller that reads
+    a result out of fn can tell a skipped update from a real one."""
     with _STATE_LOCK, storage_io.file_lock(STATE_FILE) as lk:
         if not lk.held:
             print(f"state_update({key!r}): state.json is held by another "
                   f"writer ({lk.why}); write skipped rather than raced")
-            return
+            return False
         try:
             s = load_state(strict=True)
         except _StateUnavailable as e:  # don't overwrite real state we can't read
             print(f"state_update({key!r}): state.json unreadable, write skipped: {e}")
-            return
+            return False
         s[key] = fn(s.get(key, default))
-        save_state(s)
+        return save_state(s)
 
 
 # ---------------------------------------------------------------------------
@@ -728,22 +777,32 @@ def state_release_owned(group: str, key: str, op_id: str) -> bool:
     return bool(_reserve_txn(group, _fn))
 
 
+def parse_account(raw):
+    """A dollar amount as a finite float, or None. Commas and a $ are fine.
+    float() also accepts "nan", "inf" and overflows like "1e400"; none of those
+    is an account size, and any of them makes the sizing math raise."""
+    try:
+        val = float(str(raw).replace(",", "").replace("$", "").strip())
+    except (TypeError, ValueError):
+        return None
+    return val if math.isfinite(val) else None
+
+
 def account_value():
     """Account dollar size: /setaccount (state.json) beats the env var. A stored
-    value is honored even if it's 0 (use presence, not truthiness)."""
+    value is honored even if it's 0 (use presence, not truthiness). A value
+    that is not a finite number counts as not set."""
     v = state_get("account_value")
     if v is not None:
-        try:
-            return float(v)
-        except (TypeError, ValueError):
-            pass
+        val = parse_account(v)
+        if val is not None:
+            return val
     for name in ("ACCOUNT_VALUE", "ACCOUNT_SIZE"):
-        raw = os.environ.get(name, "").replace(",", "").replace("$", "").strip()
+        raw = os.environ.get(name, "").strip()
         if raw:
-            try:
-                return float(raw)
-            except ValueError:
-                pass
+            val = parse_account(raw)
+            if val is not None:
+                return val
     return None
 
 
