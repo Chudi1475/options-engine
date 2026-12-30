@@ -105,6 +105,20 @@ def session_end_for(d: date) -> time:
     return SESSION_END
 
 
+def eod_at(d: date) -> time:
+    """When the end-of-day messages (recap, all-clear, request digest, the
+    Friday weekly) are due: five minutes after THAT day's close. WEEKLY_AT is
+    the regular-day value; on a 13:00 half day they used to wait for 16:05 and
+    reach members three hours after the market shut (#189)."""
+    try:
+        close = market_calendar.session_close(d)
+    except (AttributeError, TypeError, ValueError):
+        return WEEKLY_AT
+    if close == market_calendar.EARLY_CLOSE:
+        return time(13, 5)
+    return WEEKLY_AT
+
+
 def et_now() -> datetime:
     return datetime.now(ET)
 
@@ -1864,7 +1878,8 @@ class Service:
         A holiday gets no all-clear, because there was no session to clear.
         Silence still means something that day: the eve-of-holiday notice sent
         the night before is what says the quiet is expected."""
-        if self.dry or not is_session_day(now.date()) or now.time() < WEEKLY_AT:
+        if (self.dry or not is_session_day(now.date())
+                or now.time() < eod_at(now.date())):
             return
         today = str(now.date())
         if self._hb_warned_once("eod", today):
@@ -4754,12 +4769,14 @@ class Service:
     # ---------- daily recap + weekly ----------
 
     def maybe_recap(self, now: datetime):
-        """Send the daily 3:05 PM CT (16:05 ET) recap from inside the bot,
+        """Send the daily recap five minutes after the close (3:05 PM CT, or
+        12:05 PM CT on a half day) from inside the bot,
         so the cloud needs no separate scheduled task.
 
         Nothing to recap on a day the market never opened, and recap.main
         would grade an empty holiday as a day the bot chose to sit out."""
-        if self.dry or not is_session_day(now.date()) or now.time() < WEEKLY_AT:
+        if (self.dry or not is_session_day(now.date())
+                or now.time() < eod_at(now.date())):
             return
         today = str(now.date())
         if config.state_get("recap_sent") == today:
@@ -4803,7 +4820,7 @@ class Service:
         """After the close, send Chudi one rollup of every request that came in
         today (plus anything still open). Self-guards to once per day, same
         16:05 ET window as the recap."""
-        if self.dry or now.weekday() >= 5 or now.time() < WEEKLY_AT:
+        if self.dry or now.weekday() >= 5 or now.time() < eod_at(now.date()):
             return
         today = str(now.date())
         if config.state_get("request_digest_sent") == today:
@@ -5176,7 +5193,8 @@ class Service:
     def maybe_weekly(self, now: datetime):
         # Friday after the close — with weekend catch-up if the bot was
         # offline at 16:05 (daemon mode picks it up later)
-        due = (now.weekday() == 4 and now.time() >= WEEKLY_AT) or now.weekday() >= 5
+        due = ((now.weekday() == 4 and now.time() >= eod_at(now.date()))
+               or now.weekday() >= 5)
         if not due:
             return
         key = now.strftime("%G-W%V")
