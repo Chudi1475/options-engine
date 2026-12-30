@@ -193,11 +193,19 @@ def position_story(p):
                      f"grade uses the last price it did see: "
                      f"{total:+.0f}%{h_note}. Your broker shows the exact "
                      "closing number.")
-        else:
+        elif str(p.expiry) == str(p.date):
             story = (f"It ran into the closing bell and was closed at "
                      f"{total:+.0f}%{h_note}. That's why the bot warns "
                      f"{config.EXPIRY_WARN_MINUTES} minutes before expiry: "
                      "same-day (0DTE) options don't get a tomorrow.")
+        else:
+            # a weekly held to its expiry is not a 0DTE; it just ran out of
+            # days (#258)
+            story = (f"It was still open at the closing bell on its expiry "
+                     f"day and was closed at {total:+.0f}%{h_note}. That's "
+                     f"why the bot warns {config.EXPIRY_WARN_MINUTES} minutes "
+                     "before expiry: an option has no next day once it "
+                     "expires.")
     else:
         story = f"Closed at {total:+.0f}% ({reason})."
     # "trailed the rest" is only true when the runner was actually trailed
