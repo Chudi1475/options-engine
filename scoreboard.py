@@ -149,6 +149,27 @@ def all_setup_records(book: PositionBook) -> dict:
     return out
 
 
+def _bracket_drift(report) -> str:
+    """'stop -70; the bot now trades stop -50' when the report declares exit
+    rules that differ from config, else ''. Read from the report and config,
+    never typed (#101)."""
+    rules = (report or {}).get("rules")
+    if not isinstance(rules, dict):
+        return ""
+    was, now = [], []
+    for key, live, name in (("tp_half_pct", config.TP_HALF_PCT, "take-half"),
+                            ("stop_pct", config.STOP_PCT, "stop"),
+                            ("runner_giveback_pct", config.RUNNER_GIVEBACK_PCT,
+                             "give-back")):
+        v = rules.get(key)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v != live:
+            was.append(f"{name} {v:g}")
+            now.append(f"{name} {live:g}")
+    if not was:
+        return ""
+    return f"{', '.join(was)}; the bot now trades {', '.join(now)}"
+
+
 def stats_for_card(ticker: str, direction: str, book: PositionBook,
                    backtest_old, backtest_new):
     """What the card quotes, with its honest label. Live beats backtest once
@@ -173,6 +194,12 @@ def stats_for_card(ticker: str, direction: str, book: PositionBook,
                       f"over after {strategy_spec.get().live_stats_min_total} "
                       "signals")
         s["costs_note"] = "after est. costs"
+        drift = _bracket_drift(backtest_new)
+        if drift:
+            # the report's own declared exits differ from what config runs:
+            # its loss sizes and EV describe a bracket the bot no longer
+            # trades, so the card says which one it measured (#101)
+            s["label"] += f"; measured under {drift}"
         s["source"] = "backtest_new"
         s["old_win_rate"] = old["win_rate"] if old else None
         return s
