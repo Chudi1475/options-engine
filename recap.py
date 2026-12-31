@@ -107,6 +107,21 @@ def _t(hms: str) -> str:
     return (datetime.strptime(hms, "%H:%M:%S") - timedelta(hours=1)).strftime("%I:%M %p CT").lstrip("0")
 
 
+def _t_on(hms: str, leg_date=None, alert_date=None) -> str:
+    """_t, with the weekday in front when the leg happened on a different
+    day than the alert: a weekly texted Monday and stopped Wednesday reads
+    'Wed 8:40 AM CT', not a bare clock time that looks like Monday (#315).
+    Same day, or a missing/unparseable date: plain _t. Display only."""
+    try:
+        if leg_date and alert_date:
+            d = date.fromisoformat(str(leg_date)[:10])
+            if d != date.fromisoformat(str(alert_date)[:10]):
+                return f"{d:%a} {_t(hms)}"
+    except (TypeError, ValueError):
+        pass
+    return _t(hms)
+
+
 def _minutes_between(a: str, b: str, a_date=None, b_date=None) -> int:
     """Minutes from ET clock `a` to ET clock `b`. With dates, the gap spans
     days: a weekly opened Monday 10:20 and stopped Wednesday 09:40 is two
@@ -186,9 +201,11 @@ def position_story(p, session=None):
         stamp = poslib.stamped_stop(p)
         hit = (f"the rest hit the {stamp:g}% stop" if stamp is not None
                else "the rest hit its hard stop")
+        exit_d = (p.final_exit or {}).get("date")
         story = (f"We banked HALF at {h.get('pct', 0):+.0f}% at "
-                 f"{_t(h.get('time', p.time_et))}, then {hit} at "
-                 f"{_t(exit_t)}. Whole trade: {total:+.0f}%.")
+                 f"{_t_on(h.get('time', p.time_et), h.get('date'), p.date)}, "
+                 f"then {hit} at {_t_on(exit_t, exit_d, p.date)}. "
+                 f"Whole trade: {total:+.0f}%.")
     elif reason == "stop":
         # full datetimes: a stop on a LATER day than the entry is never
         # "right away", even when its clock time is earlier than the entry's
@@ -206,7 +223,8 @@ def position_story(p, session=None):
         stamp = poslib.stamped_stop(p)
         hit = (f"It hit the {stamp:g}% stop" if stamp is not None
                else "It hit its hard stop")
-        story = (f"{hit} at {_t(exit_t)}. "
+        story = (f"{hit} at "
+                 f"{_t_on(exit_t, (p.final_exit or {}).get('date'), p.date)}. "
                  f"Why it failed: {why}. The stop did its job: it kept a bad "
                  f"trade small.{peaked}")
     elif reason in ("momentum flip", "runner give-back"):
