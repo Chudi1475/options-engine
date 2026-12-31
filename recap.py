@@ -107,10 +107,18 @@ def _t(hms: str) -> str:
     return (datetime.strptime(hms, "%H:%M:%S") - timedelta(hours=1)).strftime("%I:%M %p CT").lstrip("0")
 
 
-def _minutes_between(a: str, b: str) -> int:
+def _minutes_between(a: str, b: str, a_date=None, b_date=None) -> int:
+    """Minutes from ET clock `a` to ET clock `b`. With dates, the gap spans
+    days: a weekly opened Monday 10:20 and stopped Wednesday 09:40 is two
+    days of holding, not minus 40 minutes. b_date falls back to a_date."""
     fmt = "%H:%M:%S"
-    return int((datetime.strptime(b, fmt) - datetime.strptime(a, fmt))
-               .total_seconds() / 60)
+    ta, tb = datetime.strptime(a, fmt), datetime.strptime(b, fmt)
+    if a_date:
+        da = date.fromisoformat(str(a_date)[:10])
+        db = date.fromisoformat(str(b_date or a_date)[:10])
+        ta = datetime.combine(da, ta.time())
+        tb = datetime.combine(db, tb.time())
+    return int((tb - ta).total_seconds() / 60)
 
 
 def kelechi_tag(reason: str = "", banked_half: bool = False) -> str:
@@ -166,7 +174,10 @@ def position_story(p):
                  f"{_t(h.get('time', p.time_et))}, then {hit} at "
                  f"{_t(exit_t)}. Whole trade: {total:+.0f}%.")
     elif reason == "stop":
-        mins = _minutes_between(p.time_et, exit_t)
+        # full datetimes: a stop on a LATER day than the entry is never
+        # "right away", even when its clock time is earlier than the entry's
+        mins = _minutes_between(p.time_et, exit_t, p.date,
+                                (p.final_exit or {}).get("date") or p.date)
         if mins <= 30:
             why = ("the move flipped against us almost right away. Sometimes "
                    "the first push is a fake-out")
