@@ -165,15 +165,26 @@ def _bar_floor(ts: datetime) -> datetime:
 
 
 def _parse_ts(value):
-    """ISO text -> aware datetime, or None. Tolerates pandas' 'T'-less form."""
-    if isinstance(value, datetime):
-        return value
+    """ISO text -> aware datetime, or None. Tolerates pandas' 'T'-less form.
+
+    A timestamp with no offset is read as ET, the clock every row here is kept
+    on. Crash replay rebuilds a row from the intent payload's fired_at, which
+    is written without an offset, so it used to store a naive entry_bar_ts.
+    Comparing that against the tz-aware bars raised TypeError inside step(),
+    which swallowed it: the row was never graded and closed 'session end' at
+    0R at the bell no matter what the bars did."""
     if value is None:
         return None
-    try:
-        return datetime.fromisoformat(str(value).replace("T", " "))
-    except (TypeError, ValueError):
-        return None
+    if isinstance(value, datetime):
+        ts = value
+    else:
+        try:
+            ts = datetime.fromisoformat(str(value).replace("T", " "))
+        except (TypeError, ValueError):
+            return None
+    if ts.tzinfo is None or ts.utcoffset() is None:
+        ts = ts.replace(tzinfo=ET)
+    return ts
 
 
 def _row_clock(day: str, time_et: str):
