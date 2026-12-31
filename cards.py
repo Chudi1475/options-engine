@@ -50,6 +50,18 @@ def disp_ticker(ticker: str) -> str:
     return "SPXW" if ticker == "SPX" else ticker
 
 
+def _and_join(items: list) -> str:
+    """"a", "a and b", "a, b and c"."""
+    if len(items) <= 2:
+        return " and ".join(items)
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _cap(text: str) -> str:
+    """Upper-case the first letter only (str.capitalize lowers the rest)."""
+    return text[:1].upper() + text[1:]
+
+
 def holiday_card(closures: list, today: date, back_on: date) -> str:
     """The heads-up the evening before the market is shut. Deliberately short:
     what day, why, no trades, when we are back. Nothing else.
@@ -60,10 +72,18 @@ def holiday_card(closures: list, today: date, back_on: date) -> str:
     the bot being broken."""
     if not closures:
         return ""
-    when = market_calendar.day_reference(closures[0][0], today)
-    names = " and ".join(market_calendar.display_name(d, n)
-                         for d, n in closures)
-    verb = "are" if len(closures) > 1 else "is"
+    days = [market_calendar.day_reference(d, today) for d, _ in closures]
+    names = [market_calendar.display_name(d, n) for d, n in closures]
+    when = _and_join(days)
+    if len(closures) == 1:
+        line = f"{_cap(when)} is {names[0]}."
+    elif len(set(names)) == 1:
+        # one reason for the whole run: "Monday and Tuesday are hurricane."
+        line = f"{_cap(when)} are {names[0]}."
+    else:
+        # each day with its own reason, so no day is left without one
+        parts = [f"{d} is {n}" for d, n in zip(days, names)]
+        line = _cap(_and_join(parts)) + "."
     back = market_calendar.day_reference(back_on, today)
     # Thanksgiving is the case that forces this: the closure notice goes out
     # Wednesday, Thursday is shut, and the short Friday would never get
@@ -77,8 +97,7 @@ def holiday_card(closures: list, today: date, back_on: date) -> str:
     return "\n".join([
         f"📅 NO TRADING {when.upper()}",
         "",
-        f"{when.capitalize()} {verb} {names}. The market is closed, so no "
-        "trades will be sent.",
+        f"{line} The market is closed, so no trades will be sent.",
         tail,
     ])
 
