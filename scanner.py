@@ -824,12 +824,23 @@ class Service:
         try:
             fired = str(p.get("fired_at") or "")
             day, _, hms = fired.partition(" ")
+            # the payload's fired_at carries no offset; it is an ET clock, so
+            # hand open_trade an aware time and the row's entry_bar_ts can be
+            # compared against the tz-aware bars step() walks
+            fired_ts = None
+            if fired:
+                try:
+                    fired_ts = datetime.fromisoformat(fired)
+                    if fired_ts.tzinfo is None:
+                        fired_ts = fired_ts.replace(tzinfo=ET)
+                except ValueError:
+                    fired_ts = None
             return sniper_book.open_trade(
                 symbol=str(p["symbol"]), display=str(p["symbol"]),
                 direction=str(p["direction"]), entry=float(p["entry"]),
                 stop=float(p["stop"]), target=float(p["target"]),
                 day=day or str(intent.session_date or ""),
-                time_et=hms or "00:00:00", entry_ts=fired or None,
+                time_et=hms or "00:00:00", entry_ts=fired_ts or fired or None,
                 candidate_id=intent.candidate_id or None,
                 decision_id=intent.decision_id or None,
                 intent_id=intent.journal_id,
@@ -2272,6 +2283,32 @@ class Service:
         self._gap_recheck_at = now
         self.morning_report(now)
 
+    MORNING_DAYS_KEPT = 7
+
+    @classmethod
+    def _mark_morning_sent(cls, today):
+        """Set the morning dedup key and log the day in morning_sent_days.
+
+        morning_sent holds ONE day and the next morning's card overwrites it,
+        so it cannot prove the bot ran a past session. maybe_learn's catch-up
+        review of yesterday needs that proof after 9:00 today, so the last
+        few morning-card days are kept as a short list."""
+        day = str(today)
+        config.state_set("morning_sent", day)
+        days = config.state_get("morning_sent_days") or []
+        if not isinstance(days, list):
+            days = []
+        days = [d for d in days if isinstance(d, str) and d != day] + [day]
+        config.state_set("morning_sent_days", days[-cls.MORNING_DAYS_KEPT:])
+
+    @staticmethod
+    def _morning_was_sent(day: str) -> bool:
+        """True when the morning card went out on `day` (any of the last few)."""
+        if config.state_get("morning_sent") == day:
+            return True
+        days = config.state_get("morning_sent_days") or []
+        return isinstance(days, list) and day in days
+
     def morning_report(self, now: datetime, include_gap: bool = True,
                        premarket: bool = False):
         today = now.date()
@@ -2325,7 +2362,7 @@ class Service:
                     self.premarket_sent_for = None
                 return
             if n > self.MAX_JOB_ATTEMPTS:
-                config.state_set("morning_sent", str(today))
+                self._mark_morning_sent(today)
                 print(f"morning card already attempted {n - 1} times today "
                       "(restart between send and mark?); marking done")
                 return
@@ -2339,7 +2376,7 @@ class Service:
             card += "\n[PAPER MODE is ON: cards are practice, not trades.]"
         self.notify(card)
         if not self.dry:  # dry-run must not set the live morning dedup key
-            config.state_set("morning_sent", str(today))
+            self._mark_morning_sent(today)
         # if the card went out AFTER the entry window opened, we came up late
         # (likely a slow restart) — tell the owner so a missed open isn't silent.
         if (not self.dry and now.weekday() < 5 and now.time() > self.cfg.entry_start
@@ -4860,9 +4897,9 @@ class Service:
                                       # whatever the wires print, so it only
                                       # spends under API_MODE=full
             # only forward a genuine model answer. assistant.respond returns
-            # several failure strings that DON'T contain 'error' ("My brain
-            # couldn't connect…", "came back empty…") — those must never reach
-            # members as a "Quick read".
+            # several failure strings ("My brain is unavailable...", "came back
+            # empty", the safety-refusal note) that must never reach members
+            # as a "Quick read"; is_outage_text matches each by its prefix.
             if take and not assistant.is_outage_text(take):
                 return take
         except Exception:
@@ -4986,8 +5023,7 @@ class Service:
             return
         if config.state_get("learn_sent") == key:
             return
-        if not self.book.for_date(key) \
-                and config.state_get("morning_sent") != key:
+        if not self.book.for_date(key) and not self._morning_was_sent(key):
             # no sign the bot was up during that session: grading it would
             # invent a "stayed out, being picky" story about an outage, and
             # that fabricated lesson would steer every future reply.

@@ -241,8 +241,8 @@ def earnings_lookup_error(ticker: str):
 
 def next_earnings(ticker: str):
     """Next scheduled earnings date for a stock, or None (indexes and ETFs
-    have none). None also comes back when the lookup failed; see
-    earnings_lookup_error."""
+    have none). None also comes back when the lookup failed and no earlier
+    good date is still ahead; see earnings_lookup_error."""
     if ticker.startswith("^") or ticker.upper() in NO_EARNINGS:
         return None
 
@@ -273,6 +273,10 @@ def next_earnings(ticker: str):
         return future[:1]
 
     res = _cached(f"e:{ticker}", fetch)
+    # a failed lookup hands back the last good value, which can be a date
+    # that has since passed; a report already out is not a next earnings
+    today = _today()
+    res = [d for d in res if d >= today]
     return res[0] if res else None
 
 
