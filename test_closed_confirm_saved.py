@@ -11,7 +11,9 @@ import io
 import sys
 import unittest
 from contextlib import redirect_stdout
+from datetime import datetime
 from unittest import mock
+from zoneinfo import ZoneInfo
 
 import config
 import market_calendar
@@ -33,6 +35,12 @@ def _unreadable(*a, **k):
 class ClosedConfirmSaved(unittest.TestCase):
     def setUp(self):
         self.svc = Service.__new__(Service)
+        # /closed refuses past days: pin "today" before DAY so this test
+        # does not start failing once 2027-03-10 has gone by
+        pin = mock.patch("scanner.et_now", lambda: datetime(
+            2027, 3, 1, 10, 0, tzinfo=ZoneInfo("America/New_York")))
+        pin.start()
+        self.addCleanup(pin.stop)
         config.state_set("extra_closures", {})
         market_calendar.set_extra_closures({})
 
