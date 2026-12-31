@@ -1023,6 +1023,18 @@ def _newest(rows):
     return sorted(rows, key=lambda r: str(r.get("reported_at_utc") or ""))[-1]
 
 
+def _first_report(row, position_id, user_ref) -> dict:
+    """The row that started a revision chain, which carries the time the fill
+    was first reported. Falls back to the row itself if the chain is broken."""
+    by_id = {r.get("fill_id"): r
+             for r in fills(position_id, user_ref, include_superseded=True)}
+    seen = set()
+    while row.get("supersedes_fill_id") in by_id and row.get("fill_id") not in seen:
+        seen.add(row.get("fill_id"))
+        row = by_id[row["supersedes_fill_id"]]
+    return row
+
+
 def _describe(target) -> str:
     sym = (target or {}).get("symbol") or "that trade"
     return sym
@@ -1173,7 +1185,30 @@ def _handle(user_ref, text, candidates, message_id, reply_message_id,
                         "I do not have a fill logged for that yet. Send the "
                         "quantity and price first, like  2 @ 1.35",
                         reason="no_fill_to_time", target=target, basis=basis)
-        row = _supersede(prior, executed_at_utc=p["executed_at_utc"],
+        # The time belongs to the day the fill was FIRST reported, not the
+        # day this reply arrived: "time 9:47" sent the next morning is about
+        # yesterday's trade. Revisions move reported_at_utc forward, so walk
+        # back to the row that started the chain.
+        first = _first_report(prior, pid, user_ref)
+        first_at = _parse_iso(first.get("reported_at_utc"))
+        anchor_day = _et_day(first.get("reported_at_utc"))
+        when = p["executed_at_utc"]
+        if anchor_day != day:
+            when = parse_report(text, on_day=anchor_day)["executed_at_utc"]
+        at = _parse_iso(when)
+        # a fill cannot execute after it was reported. One minute of slack
+        # because a person reporting at 10:04:50 rounds to 10:05.
+        if at is None or (first_at is not None
+                          and at > first_at + timedelta(minutes=1)):
+            local = (first_at or _utc_now()).astimezone(ET)
+            return done(REJECTED,
+                        "That time is after you reported the fill "
+                        f"({local:%b %d} {local:%H:%M} ET), so I left the "
+                        "time as it was. Reply with when it actually "
+                        "executed, like  time 9:47",
+                        reason="time_after_report", target=target,
+                        basis=basis)
+        row = _supersede(prior, executed_at_utc=when,
                          executed_at_zone=p["executed_at_zone"],
                          reported_at_utc=now, evidence_reference=msg_ref,
                          resolution_basis=basis, source_message_ref=msg_ref)
