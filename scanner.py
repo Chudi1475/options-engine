@@ -4836,9 +4836,9 @@ class Service:
                                       # whatever the wires print, so it only
                                       # spends under API_MODE=full
             # only forward a genuine model answer. assistant.respond returns
-            # several failure strings that DON'T contain 'error' ("My brain
-            # couldn't connect…", "came back empty…") — those must never reach
-            # members as a "Quick read".
+            # several failure strings ("My brain is unavailable...", "came back
+            # empty", the safety-refusal note) that must never reach members
+            # as a "Quick read"; is_outage_text matches each by its prefix.
             if take and not assistant.is_outage_text(take):
                 return take
         except Exception:
