@@ -989,6 +989,15 @@ class Service:
             self.day = now.date()
             self.skipped_today = set()
             self.daily_closes = {}
+            # The feed-health marks are per session too. Carried over, the
+            # next morning's dead feed was timed from yesterday's last good
+            # bar ("nothing for ~1075 min"), the 16:05 all-clear reported
+            # "feed OK" with yesterday's time, and the "no data loaded yet"
+            # warning could never fire again for the life of the process.
+            self._last_feed_ok = None
+            self._last_feed_try = None
+            self._feed_warned = False
+            self._feed_none_warned = False
             # Also on the process's FIRST flip: a daemon started the evening
             # before must not trade its first morning on reports the overnight
             # backtest already rewrote. Reload is idempotent, so the extra
@@ -1885,8 +1894,12 @@ class Service:
         if self._hb_warned_once("eod", today):
             return
         n = len(self.book.for_date(now.date()))
-        feed = (f"OK (last {self._last_feed_ok.astimezone(CT):%I:%M %p} CT)"
-                if self._last_feed_ok else "NO DATA seen")
+        last_ok = self._last_feed_ok
+        # only a bar fetched THIS session counts as the feed being OK today
+        if last_ok is not None and last_ok.astimezone(ET).date() != now.date():
+            last_ok = None
+        feed = (f"OK (last {last_ok.astimezone(CT):%I:%M %p} CT)"
+                if last_ok else "NO DATA seen")
         warns = [k for k in (config.state_get("hb_warned", {}) or {}).get(today, [])
                  if k != "eod"]
         tail = ("  Heads-up today: " + ", ".join(warns)) if warns else ""
