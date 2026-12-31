@@ -413,9 +413,20 @@ def _win_chance_line(stats: dict) -> str:
     itself, not only in the small print. The footer still carries the
     provenance (which exits, which report, how many trades measured it); this
     line is just the number, read from the same stats dict so the two can never
-    disagree."""
+    disagree.
+
+    The tier follows the same rule as _winrate_footer: a new-exits number is
+    shown, but the setup tier comes from the old-exits rate the gate qualified
+    on, so the headline can never say BELOW THE BAR for a setup that passed.
+    A live record says "live", not "tested". Display only: nothing here
+    decides which setups alert."""
+    if stats["source"] == "backtest_new" and stats.get("old_win_rate") is not None:
+        emoji, label = tier_for(stats["old_win_rate"])
+        return (f"{emoji} WIN CHANCE: {stats['win_rate']:.0f} of 100 tested, "
+                f"setup tier {label}")
     emoji, label = tier_for(stats["win_rate"])
-    return f"{emoji} WIN CHANCE: {stats['win_rate']:.0f} of 100 tested, {label}"
+    src = "live" if stats["source"] == "live" else "tested"
+    return f"{emoji} WIN CHANCE: {stats['win_rate']:.0f} of 100 {src}, {label}"
 
 
 def record_line(record, ticker: str, direction: str) -> str:
