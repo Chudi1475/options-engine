@@ -1869,7 +1869,7 @@ check("banked-half stop on a paper trade: still writes no playbook lesson",
 # NEXT session, but _rebuild_digest only pulled the lessons array, so it was
 # texted to the owner once and then evaporated. The newest watch is now pinned
 # at the top of the digest as a dated FOR TODAY line and drops off once its
-# target session (the next weekday after the review) has passed.
+# target session (the next trading day after the review) has passed.
 learn.LESSONS_LOG = config.DATA_DIR / "lessons_test.jsonl"
 learn.LESSONS_DIGEST = config.DATA_DIR / "lessons_digest_test.md"
 _orig_et_now = learn.et_now
@@ -2800,12 +2800,13 @@ try:
     config.state_set("weekly_sent", None)
     config.state_set("weekly_tries", {})
     wsvc.notify = lambda text: w_sent.append(text) or ["network down"]
+    n_before = len(w_sent)
     wsvc.maybe_weekly(w_now)
-    check("attempts: first weekly delivery error stays retryable",
-          config.state_get("weekly_sent") is None)
-    wsvc.maybe_weekly(w_now)
-    check("attempts: weekly delivery errors bounded, job marked done",
+    check("attempts: weekly delivery error marks done at once (notify queued it)",
           config.state_get("weekly_sent") == w_key)
+    wsvc.maybe_weekly(w_now)
+    check("attempts: weekly delivery error does not re-run the job",
+          len(w_sent) == n_before + 1)
 
     # request digest (owner-only): same cap, same bounded error retries
     intake.digest = lambda: "OPEN REQUESTS"
