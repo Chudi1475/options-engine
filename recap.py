@@ -370,7 +370,15 @@ def settle_for_recap(book, session, now) -> list:
     return settled
 
 
-def carried_lines(book, session) -> list:
+def _iso_day(v):
+    """An ISO date string's date, or None for anything else."""
+    try:
+        return date.fromisoformat(str(v)[:10]) if v else None
+    except (TypeError, ValueError):
+        return None
+
+
+def carried_lines(book, session, last_sent=None) -> list:
     """Trades alerted on an EARLIER day that closed on `session`, or are still
     open into it. OUR ALERTS TODAY lists only alerts texted today, so a weekly
     alerted Monday and given back Wednesday was never in any day's recap; its
@@ -378,15 +386,26 @@ def carried_lines(book, session) -> list:
 
     The close day comes from the final exit's own "date" (#254). A row from
     before that has no exit date and is left out rather than placed on a guessed
-    day, the same rule truth_check follows (#248)."""
+    day, the same rule truth_check follows (#248).
+
+    `last_sent` is the day of the last recap that actually went out
+    (state "recap_sent"). A trade that closed AFTER that day and BEFORE
+    `session` closed on a day with no recap (bot down, or the recap failed),
+    so no recap ever graded it (#311): it is listed once, here, under its own
+    heading. Unknown last_sent: nothing is listed for the gap. Display only."""
     day = str(session)
-    closed, still = [], []
+    sent = _iso_day(last_sent)
+    closed, missed, still = [], [], []
     for p in book.positions:
         if not p.date or str(p.date) >= day:
             continue
         if p.state == "closed":
-            if str((p.final_exit or {}).get("date") or "") == day:
+            exit_day = str((p.final_exit or {}).get("date") or "")
+            if exit_day == day:
                 closed.append(p)
+            elif (sent is not None and _iso_day(exit_day) is not None
+                  and str(sent) < exit_day < day):
+                missed.append(p)
         else:
             still.append(p)
     lines = []
@@ -397,6 +416,20 @@ def carried_lines(book, session) -> list:
             when = pd.Timestamp(p.date).strftime("%a")
             head = (f"{'[PAPER] ' if p.paper else ''}{p.ticker} {p.strike:g} "
                     f"{p.direction.upper()} (texted {when} {_t(p.time_et)}): ")
+            head += verdict if verdict.startswith("NOT GRADED") \
+                else f"WE WERE {verdict}"
+            lines += ["", head, story]
+    if missed:
+        lines += ["", "CARRIED OVER, CLOSED ON A DAY I SENT NO RECAP:"]
+        for p in sorted(missed, key=lambda q: (q.final_exit["date"],
+                                               q.date, q.time_et)):
+            verdict, story = position_story(p)
+            shut = _iso_day(p.final_exit["date"])
+            head = (f"{'[PAPER] ' if p.paper else ''}{p.ticker} {p.strike:g} "
+                    f"{p.direction.upper()} (texted "
+                    f"{pd.Timestamp(p.date):%a} {_t(p.time_et)}, closed "
+                    f"{shut:%a} {shut.month}/{shut.day}, a day my recap did "
+                    "not go out): ")
             head += verdict if verdict.startswith("NOT GRADED") \
                 else f"WE WERE {verdict}"
             lines += ["", head, story]
@@ -471,6 +504,11 @@ def main(require_date=None):
     # the 16:05 recap during a bell-time feed outage can never text a grade
     # the still-running monitoring loop contradicts minutes later.
     now = et_now()
+    # the last day a recap went out (scanner.maybe_recap writes recap_sent
+    # after a send, or after it gave up on repeated tries), read before
+    # today's is marked: closes on the days in between were never graded in
+    # any recap (#311)
+    last_sent = config.state_get("recap_sent")
     settle_for_recap(book, session, now)
     pos_today = book.for_date(session)
     graded = set()
@@ -540,7 +578,7 @@ def main(require_date=None):
     # The daily retally. Owner instruction 2026-09-16: at the end of the day,
     # add up what we took and what hit, per setup, so the next alert on that
     # same ticker carries a denominator that already includes today.
-    lines += carried_lines(book, session)
+    lines += carried_lines(book, session, last_sent)
     lines += retally_lines(book, session)
 
     lines.append("")
