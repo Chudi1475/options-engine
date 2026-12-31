@@ -242,6 +242,14 @@ def _fmt_d(d: date) -> str:
     return f"{d.month}/{d.day}"
 
 
+def _exit_day(p) -> date:
+    """The final exit's own date, or date.min when the row has none."""
+    try:
+        return date.fromisoformat(str((p.final_exit or {}).get("date") or ""))
+    except ValueError:
+        return date.min
+
+
 def weekly_report(book: PositionBook, backtest_old, backtest_new,
                   today: date) -> str:
     monday, friday = _week_bounds(today)
@@ -257,11 +265,36 @@ def weekly_report(book: PositionBook, backtest_old, backtest_new,
     unp_txt = (f"{n_unp} more closed without a price ever being seen and "
                f"{'is' if n_unp == 1 else 'are'} left out of these numbers."
                if n_unp else "")
+    # alerted this week and not closed yet: the alert DID go out, so the week
+    # must not read as "nothing passed the filter" either. Keyed on the entry
+    # date, the same as `week`.
+    open_week = [p for p in still_open
+                 if monday <= date.fromisoformat(p.date) <= friday]
+    n_open = len(open_week)
+    open_txt = (f"{n_open} more {'is' if n_open == 1 else 'are'} still open "
+                "with no result yet." if n_open else "")
+    # alerted in an EARLIER week and closed this week: the week it was
+    # texted reported it as still open, and no week keyed on entry date
+    # ever reports its result. The close day comes from the final exit's own
+    # "date", the same rule recap.carried_lines follows; a row with no exit
+    # date is left out rather than placed on a guessed day.
+    carried = [p for p in book.settled()
+               if date.fromisoformat(p.date) < monday
+               and monday <= _exit_day(p) <= friday]
 
     lines = [f"📊 WEEKLY SCOREBOARD, week of {_fmt_d(monday)}-{_fmt_d(friday)}", ""]
     add = lines.append
 
-    if not week and n_unp:
+    if not week and n_open:
+        add(f"Signals this week: {n_open + n_unp}, none with a graded "
+            "result yet.")
+        add(f"{n_open} {'is' if n_open == 1 else 'are'} still open with no "
+            "result yet; the result is reported the week it closes.")
+        if n_unp:
+            add(f"{n_unp} closed without a price ever being seen, so there "
+                "is no win or loss to count. Your broker shows the real "
+                "outcome.")
+    elif not week and n_unp:
         add(f"Signals this week: {n_unp}, none with a graded result. "
             f"{'It' if n_unp == 1 else 'All of them'} closed without a price "
             "ever being seen, so there is no win or loss to count. Your "
@@ -271,11 +304,15 @@ def weekly_report(book: PositionBook, backtest_old, backtest_new,
             "was the trade. No text = no trade, and that's working as designed.")
     else:
         s = _stats([p.final_pnl_pct for p in week])
+        n_w = sum(1 for p in week if p.final_pnl_pct > 0)
+        n_l = sum(1 for p in week if p.final_pnl_pct <= 0)
         add(f"Signals this week: {s['trades']} "
-            f"({sum(1 for p in week if p.final_pnl_pct > 0)} wins, "
-            f"{sum(1 for p in week if p.final_pnl_pct <= 0)} losses)")
+            f"({n_w} win{'s' if n_w != 1 else ''}, "
+            f"{n_l} loss{'es' if n_l != 1 else ''})")
         if unp_txt:
             add(unp_txt)
+        if open_txt:
+            add(open_txt)
         # _stats reports 0.0 for a side with no trades; on this card that
         # read as a real "+0%" average. A week with no losses has none.
         n_win = sum(1 for p in week if p.final_pnl_pct > 0)
@@ -320,10 +357,27 @@ def weekly_report(book: PositionBook, backtest_old, backtest_new,
             else:
                 add(f"{old_label} on the exact same entries: {old_total:+.0f}%")
             diff = new_matched - old_total
-            winner = "NEW" if diff >= 0 else "OLD"
-            add(f"This week's winner: {winner} rules by {abs(diff):.0f} points")
+            pts = round(abs(diff))
+            if pts == 0:
+                # a gap that prints as 0 points has no winner to name
+                add("This week's winner: a tie, the two rule sets finished "
+                    "within 1 point of each other")
+            else:
+                winner = "NEW" if diff > 0 else "OLD"
+                add(f"This week's winner: {winner} rules by {pts} "
+                    f"point{'s' if pts != 1 else ''}")
         if any(p.paper for p in week):
             add("[PAPER]: some or all of this week's signals were practice mode.")
+    if carried:
+        add("")
+        add("Closed this week from earlier weeks (not in this week's numbers "
+            "above): " + ", ".join(
+                f"{'[PAPER] ' if p.paper else ''}{p.ticker} {p.strike:g} "
+                f"{p.direction} (texted {_fmt_d(date.fromisoformat(p.date))}, "
+                + (f"closed {p.final_pnl_pct:+.0f}%)"
+                   if p.final_pnl_pct is not None
+                   else "closed without a price ever being seen)")
+                for p in carried))
     # the higher take-profit test runs on recorded quotes and only measures;
     # exit_shadow.weekly_lines never raises, so it cannot cost the report
     import exit_shadow
@@ -341,7 +395,8 @@ def weekly_report(book: PositionBook, backtest_old, backtest_new,
         s_all = _stats([p.final_pnl_pct for p in closed])
         first = min(p.date for p in closed)
         ev_live = s_all["expectancy_pct"] - config.SPREAD_COST_PCT
-        add(f"ALL-TIME: {s_all['trades']} signals since {first}. "
+        add(f"ALL-TIME: {s_all['trades']} "
+            f"signal{'s' if s_all['trades'] != 1 else ''} since {first}. "
             f"Win rate {s_all['win_rate']:.0f}%. "
             f"Expected value per trade: {ev_live:+.1f}% after est. spread.")
         claims = []

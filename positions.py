@@ -298,6 +298,10 @@ def step(pos: Position, now: datetime, mark: float, mark_source: str,
     # pin (legacy records) falls back to the caller's current bracket.
     o = pos.old_rules
     if comparable and o["status"] == "open":
+        # the shadow keeps its own last seen price: after a NEW-rules stop
+        # last_mark_pct freezes at the stop, but the shadow is still open and
+        # an offline bell must settle it at what IT last saw (_force_expire).
+        o["last_pct"], o["last_time"] = pct, ts
         b = pos.old_bracket if valid_bracket(pos.old_bracket) else old_bracket
         if pct <= b["stop_pct"]:
             o.update(status="closed", exit_pct=pct, exit_reason="old stop", exit_time=ts)
@@ -570,7 +574,11 @@ class PositionBook:
                 p.final_pnl_pct = p.weighted_final(p.last_mark_pct)
             p.state = "closed"
         if p.old_rules["status"] == "open":
-            last_pct = p.last_mark_pct if p.last_mark_pct is not None else 0.0
+            # the shadow's own last comparable price; records saved before it
+            # was tracked lack last_pct and fall back to the position's mark
+            last_pct = p.old_rules.get("last_pct")
+            if last_pct is None:
+                last_pct = p.last_mark_pct if p.last_mark_pct is not None else 0.0
             p.old_rules.update(status="closed", exit_pct=last_pct,
                                exit_reason="old time stop (last known)", exit_time=ts)
         if save:

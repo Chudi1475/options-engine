@@ -303,6 +303,12 @@ def render_fvg(r: dict, bars=None):
         x = np.arange(len(df))
         n = len(df)
         price = float(c[-1])
+        try:  # the read's own quote, so the tag matches the text card
+            rp = float(r.get("price"))
+            if np.isfinite(rp) and rp > 0:
+                price = rp
+        except (TypeError, ValueError):
+            pass
         dec = r.get("decimals", 2)
         plan = r.get("plan") or {}
         direction = plan.get("direction")
@@ -528,9 +534,18 @@ def render_fvg(r: dict, bars=None):
             tp_lvl = tk.get("target_liquidity") if tk else plan.get("target")
         red_tag(entry_lvl)
         red_tag(sl_lvl)
-        # dotted current price with price + time tag (exactly like the app)
+        # dotted current price with price + time tag (exactly like the app).
+        # The time is the last bar's, not the wall clock: on a stale read
+        # (overnight, weekend) that bar is hours old.
         now_et = datetime.now(CT)
-        red_tag(price, two_line=f"{fmt(price)}\n{now_et:%H:%M}", dotted=True)
+        last_t = df.index[-1]
+        try:
+            if getattr(last_t, "tzinfo", None) is not None:
+                last_t = last_t.tz_convert(CT)
+            last_hm = f"{last_t:%H:%M}"
+        except (AttributeError, TypeError, ValueError):
+            last_hm = f"{now_et:%H:%M}"
+        red_tag(price, two_line=f"{fmt(price)}\n{last_hm}", dotted=True)
 
         # arrows for extra read: projected path from the last candle to the
         # target, and a pointer into the confirming FVG entry zone
@@ -637,6 +652,8 @@ def render_fvg(r: dict, bars=None):
         fresh = ("real-time (IEX)"
                  if str((r or {}).get("source") or "").startswith("alpaca")
                  else "~15m delayed")
+        if r.get("stale"):  # market closed: say when the last print was
+            fresh = f"last print {r.get('asof') or last_hm + ' CT'}"
         fig.text(0.985, 0.012,
                  f"{now_et:%a %b %d %I:%M %p CT}  ·  {fresh}, your call",
                  color=_MUT, fontsize=7, ha="right", va="bottom")
