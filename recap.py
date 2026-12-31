@@ -132,8 +132,10 @@ def kelechi_tag(reason: str = "", banked_half: bool = False) -> str:
     return " Kelechi style: spotted the push early and rode the continuation."
 
 
-def position_story(p):
-    """Grade a real tracked position. Returns (verdict, story)."""
+def position_story(p, session=None):
+    """Grade a real tracked position. Returns (verdict, story). `session` is
+    the recap's day (defaults to the alert day) and only shapes the wording
+    of a position that is still open."""
     est_note = ""
     if p.entry_source == "estimate" or "estimat" in (p.last_mark_source or ""):
         est_note = " (some prices were estimates from the stock move; your broker shows real fills)"
@@ -153,6 +155,20 @@ def position_story(p):
         so_far = poslib.mark_text(p)
         if p.last_mark_pct is not None:
             so_far += " so far"
+        try:
+            day = date.fromisoformat(str(session or p.date)[:10])
+            exp = p.expires_on()
+        except (TypeError, ValueError):
+            day = exp = None
+        if exp is not None and exp <= day:
+            # expiring today (or already past) but not settled yet: the
+            # 16:05 recap runs before the close is seen, so it must not
+            # claim a tomorrow this option does not have
+            when = ("expires today" if exp == day
+                    else "is past its expiry")
+            return (f"STILL OPEN ({so_far})",
+                    f"This one {when}, and I have not seen its closing "
+                    "price yet. I'll grade it once I do." + est_note)
         return (f"STILL OPEN ({so_far})",
                 "This one doesn't expire today. I'm still watching it and "
                 "will text the exits as they come. Its hard stop is "
@@ -337,6 +353,23 @@ def next_session_word(session) -> str:
     return word[:1].upper() + word[1:]
 
 
+def settle_for_recap(book, session, now) -> list:
+    """Settle overdue stragglers IN MEMORY for the recap (save=False). Every
+    alert day that still has an open position is swept, not just `session`:
+    a weekly alerted Monday that expired today, with the bot down at the
+    bell, must not read STILL OPEN FROM EARLIER in today's catch-up recap.
+    Same-day settles wait for settle_after (see main). Returns the settled
+    positions."""
+    settled = []
+    if not (session < now.date() or now.time() >= settle_after(now.date())):
+        return settled
+    days = sorted({str(p.date) for p in book.positions
+                   if p.state != "closed" and p.date})
+    for d in days:
+        settled += book.settle_overdue(d, now, save=False)
+    return settled
+
+
 def carried_lines(book, session) -> list:
     """Trades alerted on an EARLIER day that closed on `session`, or are still
     open into it. OUR ALERTS TODAY lists only alerts texted today, so a weekly
@@ -438,14 +471,13 @@ def main(require_date=None):
     # the 16:05 recap during a bell-time feed outage can never text a grade
     # the still-running monitoring loop contradicts minutes later.
     now = et_now()
-    if session < now.date() or now.time() >= settle_after(now.date()):
-        book.settle_overdue(session, now, save=False)
+    settle_for_recap(book, session, now)
     pos_today = book.for_date(session)
     graded = set()
     if pos_today:
         lines.append("OUR ALERTS TODAY:")
         for p in pos_today:
-            verdict, story = position_story(p)
+            verdict, story = position_story(p, session)
             t = _t(p.time_et)
             lines.append("")
             tag = "[PAPER] " if p.paper else ""
