@@ -205,7 +205,7 @@ def _resolve_day(date_str):
 def _session_unfinished(day):
     """True when `day` is today (ET) and its session has not closed yet."""
     now = datetime.now(ET)
-    return (day == now.date()
+    return (day == now.date() and market_calendar.is_trading_day(day)
             and now.time() < market_calendar.session_close(day))
 
 
@@ -228,7 +228,7 @@ def analyze_day(ticker="SPX", date_str=None, cfg=None, allowed=None):
     if _session_unfinished(day):
         close = market_calendar.session_close(day)
         return {"note": f"Today's session ({day}) is still running until "
-                f"{close.strftime('%-I:%M')} PM ET, so there's no finished day "
+                f"{close.strftime('%I:%M').lstrip('0')} PM ET, so there's no finished day "
                 "to replay yet. Ask again after the close, or pick an "
                 "earlier date."}
     yfs = cfg.watchlist[ticker]

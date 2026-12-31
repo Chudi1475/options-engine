@@ -93,6 +93,12 @@ class PartialDayTests(unittest.TestCase):
         day, _ = mt._resolve_day(None)
         self.assertEqual(str(day), "2026-12-24")
 
+    def test_holiday_today_is_not_still_running(self):
+        self.bar_days = ["2026-12-24"]
+        self._at(2026, 12, 25, 11, 0)
+        out = mt.analyze_day("SPY", "2026-12-25")
+        self.assertNotIn("still running", out.get("note", ""), out)
+
 
 if __name__ == "__main__":
     r = unittest.main(exit=False).result
