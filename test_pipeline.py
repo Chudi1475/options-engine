@@ -2800,12 +2800,13 @@ try:
     config.state_set("weekly_sent", None)
     config.state_set("weekly_tries", {})
     wsvc.notify = lambda text: w_sent.append(text) or ["network down"]
+    n_before = len(w_sent)
     wsvc.maybe_weekly(w_now)
-    check("attempts: first weekly delivery error stays retryable",
-          config.state_get("weekly_sent") is None)
-    wsvc.maybe_weekly(w_now)
-    check("attempts: weekly delivery errors bounded, job marked done",
+    check("attempts: weekly delivery error marks done at once (notify queued it)",
           config.state_get("weekly_sent") == w_key)
+    wsvc.maybe_weekly(w_now)
+    check("attempts: weekly delivery error does not re-run the job",
+          len(w_sent) == n_before + 1)
 
     # request digest (owner-only): same cap, same bounded error retries
     intake.digest = lambda: "OPEN REQUESTS"
