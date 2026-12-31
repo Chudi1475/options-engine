@@ -298,6 +298,20 @@ def _excursion(row: dict, price: float) -> None:
     row["mae_r"] = round(min(row.get("mae_r") or 0.0, r), 3)
 
 
+def _after_close(ts) -> bool:
+    """True for a bar that opens at or after its own day's session close.
+
+    The feed carries pre/post market prints, so after the bell (and from 13:00
+    on a half day) a post-market bar would be walked and could close the row
+    as a target or a stop. The rule is that anything open at the settle closes
+    flat, so those bars are never graded."""
+    try:
+        et = ts.astimezone(ET)
+        return et.time() >= _settle_at(et)
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
 def _walk_bars(row: dict, bars) -> str:
     """Grade every completed bar since the fill bar that has not been graded
     yet, in order. `bars` rows are [iso_ts, open, high, low, close]. Returns
@@ -323,6 +337,8 @@ def _walk_bars(row: dict, bars) -> str:
             continue
         if ts.date() != start.date():
             continue   # never a bar from another session
+        if _after_close(ts):
+            continue   # an after-hours print: open rows settle flat at the bell
         if last is not None and ts <= last:
             continue
         last = ts
@@ -409,6 +425,22 @@ def step(symbol: str, price: float, now_et=None, bars=None) -> dict:
                 return row if _write(rows) else None
             if bars and _walk_bars(row, bars):
                 return row if _write(rows) else None
+            # SETTLE FIRST. Once the session is over the polled price is an
+            # after-hours print: it must not stop, target or mark the row. The
+            # completed in-session bars were walked above, so what is left
+            # closes flat at the last in-session price it saw.
+            settle = (now_et is not None
+                      and getattr(now_et, "time", lambda: None)() is not None
+                      and now_et.time() >= _settle_at(now_et))
+            if settle:
+                sign = 1.0 if buy else -1.0
+                last = float(row.get("last_price") or row["entry"])
+                row.update(state="closed", exit_price=last,
+                           exit_reason="session end",
+                           r=round((last - row["entry"]) * sign
+                                   / row["risk"], 3),
+                           exit_time=f"{now_et:%H:%M:%S}", exit_via="poll")
+                return row if _write(rows) else None
             if price is None:
                 if bars:
                     _write(rows)          # persist the walked bars + excursion
@@ -419,9 +451,6 @@ def step(symbol: str, price: float, now_et=None, bars=None) -> dict:
 
             stop_hit = price <= row["stop"] if buy else price >= row["stop"]
             tgt_hit = price >= row["target"] if buy else price <= row["target"]
-            settle = (now_et is not None
-                      and getattr(now_et, "time", lambda: None)() is not None
-                      and now_et.time() >= _settle_at(now_et))
 
             if stop_hit:                  # checked FIRST: ties are losses
                 row.update(state="closed", exit_price=row["stop"],
@@ -431,12 +460,6 @@ def step(symbol: str, price: float, now_et=None, bars=None) -> dict:
                 row.update(state="closed", exit_price=row["target"],
                            exit_reason="target",
                            r=round((row["target"] - row["entry"]) * sign
-                                   / row["risk"], 3))
-            elif settle:
-                sign = 1.0 if buy else -1.0
-                row.update(state="closed", exit_price=price,
-                           exit_reason="session end",
-                           r=round((price - row["entry"]) * sign
                                    / row["risk"], 3))
             else:
                 _write(rows)              # persist the excursion, stay open

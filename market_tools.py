@@ -654,7 +654,11 @@ def _sniper_bars(bars, yfs, now):
         if yfs in _fvg.SNIPER_RTH_SYMBOLS:
             from datetime import time as _dtime
             t = out.index.time
-            out = out[(t >= _dtime(9, 30)) & (t < _dtime(16, 0))]
+            # the day's REAL close: on a half day the tape stops at 13:00 and
+            # the feed's post-market bars after it are not session bars
+            closes = [market_calendar.session_close(d) for d in out.index.date]
+            out = out[(t >= _dtime(9, 30))
+                      & [tt < c for tt, c in zip(t, closes)]]
         # today's session only: the backtest graded each signal on
         # day_df.iloc[:i + 1] (confirming gap, ATR and open all from the
         # session in progress), never on yesterday's bars
