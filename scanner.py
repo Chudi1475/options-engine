@@ -82,6 +82,30 @@ LEARN_END = time(23, 45)        # inside this window (kept before midnight ET so
 HOLIDAY_NOTICE_AT = time(17, 0)  # the eve-of-holiday heads-up goes out after the
                                  # close of the last session before a closure,
                                  # early enough to still be that evening in CT
+HOLIDAY_DAY_NOTICE_AT = time(7, 0)  # an unannounced closure that is already
+                                    # here goes out in the morning, not at the
+                                    # first daemon tick after midnight
+
+
+def _closure_key_covers(sent, key: str) -> bool:
+    """Whether the holiday notice already sent (key `sent`) announced
+    everything in `key`. Equal keys match, and so does a key whose closed
+    days are a subset of an earlier announcement with the same return day:
+    on day two of a two-day closure the remaining run is [day two], which the
+    eve notice for [day one, day two] already covered."""
+    if not sent:
+        return False
+    if sent == key:
+        return True
+    if not (str(sent).startswith("closed:") and key.startswith("closed:")):
+        return False
+    try:
+        s_days, s_back = str(sent)[len("closed:"):].split("|back:")
+        k_days, k_back = key[len("closed:"):].split("|back:")
+    except ValueError:
+        return False
+    return (s_back == k_back
+            and set(k_days.split(",")) <= set(s_days.split(",")))
 
 
 def is_session_day(d: date) -> bool:
@@ -5251,6 +5275,8 @@ class Service:
         today = now.date()
         closures, half = [], None
         if not is_session_day(today) and today.weekday() < 5:
+            if now.time() < HOLIDAY_DAY_NOTICE_AT:
+                return
             # The closure is ALREADY HERE and was never announced: the bot was
             # down through the evening before, or the owner declared it that
             # morning with /closed. Say so today rather than stay silent on the
@@ -5259,7 +5285,12 @@ class Service:
             name = market_calendar.holiday_name(today)
             if not name:
                 return
-            closures = [(today, name)]
+            # The rest of the run too, so the key is the same one the eve
+            # notice wrote when it announced this closure. Built from today
+            # alone, a multi-day closure got a new key on each closed day and
+            # was re-broadcast to everyone every morning of it.
+            closures = ([(today, name)]
+                        + market_calendar.upcoming_closures(today))
         elif is_session_day(today) and now.time() >= HOLIDAY_NOTICE_AT:
             closures = market_calendar.upcoming_closures(today)
             if not closures:
@@ -5278,7 +5309,7 @@ class Service:
         key = (("closed:" + ",".join(str(d) for d, _ in closures)
                 + f"|back:{market_calendar.next_trading_day(closures[-1][0])}")
                if closures else f"half:{half[0]}")
-        if config.state_get("holiday_notice_sent") == key:
+        if _closure_key_covers(config.state_get("holiday_notice_sent"), key):
             return
         n = self._job_attempt("holiday_notice", key)
         if n is None:
