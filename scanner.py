@@ -3055,6 +3055,14 @@ class Service:
                     if market_calendar.is_trading_day(day)
                     else f"{day} is off the list, but it still is not a "
                          "session (weekend or a real holiday).")
+        today = et_now().date()
+        if day < today:
+            # a past day already traded (or did not). Marking it closed now
+            # only rewrites history: it moves prev_trading_day, so grading and
+            # the catch-up review skip a session that really ran. A typo
+            # (2020 for 2026) lands here too.
+            return (f"{day} is in the past (today is {today}), so it was not "
+                    "marked closed. /closed takes today or a future date.")
         if day.weekday() >= 5:
             return f"{day} is a {day:%A}. The market is already shut."
         built_in = market_calendar.holiday_name(day)
