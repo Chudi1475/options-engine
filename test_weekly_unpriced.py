@@ -44,7 +44,7 @@ class WeeklyUnpriced(unittest.TestCase):
         text = report([pos("a", "2026-12-15", 30.0),
                        pos("b", "2026-12-16", -50.0),
                        pos("u", "2026-12-17", None)])
-        self.assertIn("Signals this week: 2 (1 wins, 1 losses)", text)
+        self.assertIn("Signals this week: 2 (1 win, 1 loss)", text)
         self.assertIn("1 more closed without a price ever being seen and "
                       "is left out of these numbers.", text)
 
