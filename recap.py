@@ -388,8 +388,8 @@ def carried_lines(book, session, last_sent=None) -> list:
     before that has no exit date and is left out rather than placed on a guessed
     day, the same rule truth_check follows (#248).
 
-    `last_sent` is the day of the last recap that actually went out
-    (state "recap_sent"). A trade that closed AFTER that day and BEFORE
+    `last_sent` is the last day scanner marked its recap done (state
+    "recap_sent": after a send, or after it gave up on repeated tries). A trade that closed AFTER that day and BEFORE
     `session` closed on a day with no recap (bot down, or the recap failed),
     so no recap ever graded it (#311): it is listed once, here, under its own
     heading. Unknown last_sent: nothing is listed for the gap. Display only."""
