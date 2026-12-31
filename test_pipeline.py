@@ -1869,7 +1869,7 @@ check("banked-half stop on a paper trade: still writes no playbook lesson",
 # NEXT session, but _rebuild_digest only pulled the lessons array, so it was
 # texted to the owner once and then evaporated. The newest watch is now pinned
 # at the top of the digest as a dated FOR TODAY line and drops off once its
-# target session (the next weekday after the review) has passed.
+# target session (the next trading day after the review) has passed.
 learn.LESSONS_LOG = config.DATA_DIR / "lessons_test.jsonl"
 learn.LESSONS_DIGEST = config.DATA_DIR / "lessons_digest_test.md"
 _orig_et_now = learn.et_now
