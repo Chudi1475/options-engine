@@ -304,9 +304,11 @@ def weekly_report(book: PositionBook, backtest_old, backtest_new,
             "was the trade. No text = no trade, and that's working as designed.")
     else:
         s = _stats([p.final_pnl_pct for p in week])
+        n_w = sum(1 for p in week if p.final_pnl_pct > 0)
+        n_l = sum(1 for p in week if p.final_pnl_pct <= 0)
         add(f"Signals this week: {s['trades']} "
-            f"({sum(1 for p in week if p.final_pnl_pct > 0)} wins, "
-            f"{sum(1 for p in week if p.final_pnl_pct <= 0)} losses)")
+            f"({n_w} win{'s' if n_w != 1 else ''}, "
+            f"{n_l} loss{'es' if n_l != 1 else ''})")
         if unp_txt:
             add(unp_txt)
         if open_txt:
@@ -355,8 +357,15 @@ def weekly_report(book: PositionBook, backtest_old, backtest_new,
             else:
                 add(f"{old_label} on the exact same entries: {old_total:+.0f}%")
             diff = new_matched - old_total
-            winner = "NEW" if diff >= 0 else "OLD"
-            add(f"This week's winner: {winner} rules by {abs(diff):.0f} points")
+            pts = round(abs(diff))
+            if pts == 0:
+                # a gap that prints as 0 points has no winner to name
+                add("This week's winner: a tie, the two rule sets finished "
+                    "within 1 point of each other")
+            else:
+                winner = "NEW" if diff > 0 else "OLD"
+                add(f"This week's winner: {winner} rules by {pts} "
+                    f"point{'s' if pts != 1 else ''}")
         if any(p.paper for p in week):
             add("[PAPER]: some or all of this week's signals were practice mode.")
     if carried:
@@ -386,7 +395,8 @@ def weekly_report(book: PositionBook, backtest_old, backtest_new,
         s_all = _stats([p.final_pnl_pct for p in closed])
         first = min(p.date for p in closed)
         ev_live = s_all["expectancy_pct"] - config.SPREAD_COST_PCT
-        add(f"ALL-TIME: {s_all['trades']} signals since {first}. "
+        add(f"ALL-TIME: {s_all['trades']} "
+            f"signal{'s' if s_all['trades'] != 1 else ''} since {first}. "
             f"Win rate {s_all['win_rate']:.0f}%. "
             f"Expected value per trade: {ev_live:+.1f}% after est. spread.")
         claims = []
