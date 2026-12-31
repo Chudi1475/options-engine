@@ -800,12 +800,23 @@ class Service:
         try:
             fired = str(p.get("fired_at") or "")
             day, _, hms = fired.partition(" ")
+            # the payload's fired_at carries no offset; it is an ET clock, so
+            # hand open_trade an aware time and the row's entry_bar_ts can be
+            # compared against the tz-aware bars step() walks
+            fired_ts = None
+            if fired:
+                try:
+                    fired_ts = datetime.fromisoformat(fired)
+                    if fired_ts.tzinfo is None:
+                        fired_ts = fired_ts.replace(tzinfo=ET)
+                except ValueError:
+                    fired_ts = None
             return sniper_book.open_trade(
                 symbol=str(p["symbol"]), display=str(p["symbol"]),
                 direction=str(p["direction"]), entry=float(p["entry"]),
                 stop=float(p["stop"]), target=float(p["target"]),
                 day=day or str(intent.session_date or ""),
-                time_et=hms or "00:00:00", entry_ts=fired or None,
+                time_et=hms or "00:00:00", entry_ts=fired_ts or fired or None,
                 candidate_id=intent.candidate_id or None,
                 decision_id=intent.decision_id or None,
                 intent_id=intent.journal_id,
