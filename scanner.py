@@ -5259,12 +5259,16 @@ class Service:
             else:
                 msg = cards.half_day_card(half[0], half[1], today)
             errs = self.notify(msg)
-            if errs and n < self.MAX_JOB_ATTEMPTS:
-                print(f"{now:%H:%M:%S} holiday notice send errors, will "
-                      f"retry: {errs}")
-                return  # don't mark sent, notify() has already queued them
+            # Mark it sent even when some sends failed. notify() has already
+            # queued the text for flush_pending's bounded retries, so running
+            # the job again would hand every member who DID get it a second
+            # fresh copy plus a second queued "(retry)" copy.
             config.state_set("holiday_notice_sent", key)
-            print(f"{now:%H:%M:%S} holiday notice sent for {key}")
+            if errs:
+                print(f"{now:%H:%M:%S} holiday notice sent for {key} with "
+                      f"delivery errors (queued for retry): {errs}")
+            else:
+                print(f"{now:%H:%M:%S} holiday notice sent for {key}")
         except Exception as e:
             print(f"{now:%H:%M:%S} holiday notice failed (attempt {n} "
                   f"recorded, will retry): {e}")
@@ -5293,15 +5297,14 @@ class Service:
             self.book, self.backtest_old, self.backtest_new, now.date()))
         if self.dry:  # dry never marks sent (and never counted an attempt)
             return
-        if not errors:  # only mark sent when it really went out
-            config.state_set("weekly_sent", key)
-        elif n >= self.MAX_JOB_ATTEMPTS:
-            # persistent delivery errors used to re-run AND re-send this every
-            # daemon tick all weekend. notify() already queued the failed text
-            # for bounded per-message retries, so stop re-running the job.
-            config.state_set("weekly_sent", key)
-            print(f"weekly report had delivery errors after {n} tries; "
-                  f"marking done (text queued for retry): {errors}")
+        # Mark it sent even when some sends failed. notify() has already
+        # queued the failed text for flush_pending's bounded retries, so
+        # re-running the job would hand every member who DID get it a second
+        # fresh copy plus a second queued "(retry)" copy.
+        config.state_set("weekly_sent", key)
+        if errors:
+            print(f"weekly report had delivery errors; marked done "
+                  f"(text queued for retry): {errors}")
 
     # ---------- main loops ----------
 
