@@ -345,6 +345,15 @@ def _extract_time(text: str, on_day: str):
             hh += 12
         elif meridiem == "am" and hh == 12:
             hh = 0
+        elif not meridiem and zone_word not in ("utc", "gmt", "z"):
+            # No am/pm on a market clock. Options trade 9:30 to 16:00 ET
+            # (8:30 to 15:00 CT), so a bare "2:15" is the afternoon: read as
+            # 02:15 it is a pre-market time no option fill can have. CT keeps
+            # 8 as morning because 8:30 CT is the open. UTC is a 24 hour
+            # clock and is left as typed.
+            last_pm = 7 if zone_word in ("ct", "cst", "cdt") else 8
+            if 1 <= hh <= last_pm:
+                hh += 12
         if hh > 23:
             continue
         tz = _ZONES.get(zone_word, ET)

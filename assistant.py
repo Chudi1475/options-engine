@@ -58,7 +58,18 @@ _BRAIN_LOCK = threading.Lock()  # chat replies, news takes and /ask fail on
                                 # not race into two
 OFFLINE_TEXT = ("my brain is offline right now (the owner has been told). "
                 "Commands still work: /help, /calls, /signal, /chart.")
-_OUTAGE_STARTS = ("my brain", "brain is", "my deep brain", "i read it but")
+# Every failure string respond() can hand back starts with one of these:
+# "My brain is unavailable..." / OFFLINE_TEXT / "brain is resting..." (the
+# _post_anthropic errors), "my deep brain..." and "the deep brain..." (an
+# ask_deep failure relayed as the answer), "i read it, but that one crosses a
+# safety line" (refusal) and "I read it but came back empty" (blank), the
+# _file_blocks notes, and the scanner's own "that one hit an error on my end".
+# Matched by prefix, never by a bare word: a real take can say "terror" or
+# "margin of error".
+_OUTAGE_STARTS = ("my brain", "brain is", "my deep brain", "the deep brain",
+                  "i read it", "i couldn't download that file",
+                  "that file doesn't look readable", "i can't read '",
+                  "that one hit an error", "that message hit an error")
 
 
 def is_outage_text(text: str) -> bool:
@@ -69,8 +80,7 @@ def is_outage_text(text: str) -> bool:
     low = (text or "").strip().lower()
     if not low:
         return True
-    return (low.startswith(_OUTAGE_STARTS) or "came back empty" in low
-            or "error" in low)
+    return low.startswith(_OUTAGE_STARTS) or "came back empty" in low
 
 # one pooled HTTPS session for every brain call (skips per-call TLS handshake)
 _api_session = requests.Session()
