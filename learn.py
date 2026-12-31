@@ -996,16 +996,6 @@ def _by_session_newest_first(entries: list) -> list:
     return [e for _, e in sorted(enumerate(entries), key=key, reverse=True)]
 
 
-def _next_weekday(d):
-    """The next weekday after session date d, the session a watch_tomorrow
-    line was written for. Holidays are ignored on purpose: expiring the line
-    on a market holiday drops it one session early, the safe direction."""
-    nxt = d + timedelta(days=1)
-    while nxt.weekday() >= 5:
-        nxt += timedelta(days=1)
-    return nxt
-
-
 def _latest_watch():
     """(session_date, text) of the newest non-empty watch_tomorrow in the log,
     or None. Keyed by session date rather than file position so a backfilled
@@ -1068,11 +1058,13 @@ def _rebuild_digest():
     # pin the newest watch_tomorrow: it is the one output written to shape
     # the NEXT session, and it used to evaporate because only the lessons
     # array reached the digest. Expires once its target session (the next
-    # weekday after the review) has passed, so a stretch with no nightly
+    # trading day after the review, holidays skipped, the same day the
+    # owner's WATCH heading names) has passed, so a stretch with no nightly
     # review cannot leave week-old guidance labeled as today's.
+    import market_calendar
     pin = ""
     latest = _latest_watch()
-    if latest and _next_weekday(latest[0]) >= et_now().date():
+    if latest and market_calendar.next_trading_day(latest[0]) >= et_now().date():
         tag = latest[0].strftime("%#m/%#d" if sys.platform.startswith("win")
                                  else "%-m/%-d")
         pin = (f"FOR TODAY (my watch line from the {tag} review): "
