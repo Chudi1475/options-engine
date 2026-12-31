@@ -191,7 +191,22 @@ def _resolve_day(date_str):
     if spx is None or spx.empty:
         return None, "couldn't reach market data right now"
     spx.index = spx.index.tz_convert(ET)
-    return max(set(spx.index.date)), None
+    days = set(spx.index.date)
+    today = datetime.now(ET).date()
+    if _session_unfinished(today):
+        # today's bars are a partial session: replaying them would grade a
+        # morning window that may still be open. Use the last finished day.
+        days = {d for d in days if d < today}
+        if not days:
+            return market_calendar.prev_trading_day(today), None
+    return max(days), None
+
+
+def _session_unfinished(day):
+    """True when `day` is today (ET) and its session has not closed yet."""
+    now = datetime.now(ET)
+    return (day == now.date()
+            and now.time() < market_calendar.session_close(day))
 
 
 def analyze_day(ticker="SPX", date_str=None, cfg=None, allowed=None):
@@ -210,6 +225,12 @@ def analyze_day(ticker="SPX", date_str=None, cfg=None, allowed=None):
         # container's UTC date (which is already tomorrow after ~8pm ET)
         return {"note": f"{day} is not a completed trading day, so there's no "
                 "real data to analyze. The market is closed weekends."}
+    if _session_unfinished(day):
+        close = market_calendar.session_close(day)
+        return {"note": f"Today's session ({day}) is still running until "
+                f"{close.strftime('%-I:%M')} PM ET, so there's no finished day "
+                "to replay yet. Ask again after the close, or pick an "
+                "earlier date."}
     yfs = cfg.watchlist[ticker]
     bars = _day_5m(yfs, day)
     if bars is None or bars.empty:
