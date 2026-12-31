@@ -1280,20 +1280,41 @@ def _request_ticker(ticker: str, chat_id: str, asked_by: str = "") -> str:
         return json.dumps({"error": "no ticker given"})
     who = (asked_by or "").strip() or f"chat {chat_id}"
     pending = config.state_get("pending_tickers", {})
-    already = ticker in pending
+    # a request is settled once the ticker is on the live watchlist: drop it,
+    # so if it is ever removed again a new ask reaches the owner
+    try:
+        import live_params
+        watched = set(live_params.effective()[0].watchlist)
+    except Exception:
+        watched = set()
+    dirty = False
+    for t in [t for t in pending if t in watched]:
+        pending.pop(t)
+        dirty = True
+    entry = pending.get(ticker)
+    already = entry is not None
     if not already:
         # the first asker stays on record; a repeat is not news to the owner
-        pending[ticker] = {"asked_by": who, "chat_id": str(chat_id)}
-        config.state_set("pending_tickers", pending)
+        entry = pending[ticker] = {"asked_by": who, "chat_id": str(chat_id),
+                                   "owner_pinged": False}
+        dirty = True
     owner = telegram.primary_owner_id()
     pinged = False
-    if owner and not already:
+    # retry until the owner DM is actually delivered (a Telegram hiccup on the
+    # first ask must not swallow the request); entries saved before this flag
+    # existed count as delivered so they never re-ping
+    if owner and not entry.get("owner_pinged", True):
         err = telegram.send_to(
             owner,
             f"🆕 TICKER REQUEST\n{who} asked about {ticker}, which the bot "
             f"isn't set up for yet.\nWant to add {ticker} to the watchlist? "
             "Reply if you'd like to proceed.")
         pinged = err is None
+        if pinged:
+            entry["owner_pinged"] = True
+            dirty = True
+    if dirty:
+        config.state_set("pending_tickers", pending)
     # mirror trusted requesters' ticker asks onto the upgrade backlog too, so
     # the daily digest shows them. Only the FIRST time per ticker ('already'
     # dedups repeats, same as the owner ping), and use the real requester name
