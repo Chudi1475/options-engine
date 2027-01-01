@@ -6,7 +6,8 @@ Sources, in order of authority:
    (nfs.faireconomy.media). USD high-impact FOMC/CPI/PPI/NFP -> RED;
    any other USD high-impact release -> YELLOW. The feed allows only
    2 fetches per 5 minutes, so the parsed result is cached to disk and a
-   failed fetch falls back to the last good pull (labeled).
+   failed fetch falls back to the last good pull (labeled) without asking
+   the feed again for CALENDAR_RETRY_S.
 3. Market stress — VIX >= 35 -> RED, VIX >= 25 -> YELLOW, overnight SPX gap
    >= 1% -> YELLOW (thresholds from the 5-year study in reports/news_study.md).
 4. Optional news check — if ANTHROPIC_API_KEY is set, a web-search model is
@@ -25,6 +26,7 @@ import json
 import os
 import re
 import sys
+import time
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -46,6 +48,11 @@ REPORTS_DIR = Path(__file__).parent / "reports"
 EVENT_FILE = Path(__file__).parent / "data" / "event_days.txt"
 CALENDAR_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 CALENDAR_CACHE = config.DATA_DIR / "calendar_cache.json"
+# after a failed pull, wait this long before asking the feed again: it allows
+# 2 requests per 5 minutes, so retrying on every call keeps a rate limit going
+CALENDAR_RETRY_S = 300
+_clock = time.time          # patched by tests
+_calendar_failed_at = None  # in-process copy, for when the cache can't be saved
 
 VIX_RED = 35.0       # panic
 VIX_YELLOW = 25.0    # elevated fear
@@ -88,7 +95,9 @@ def fetch_daily(symbol, period="5y"):
 
 def fetch_calendar() -> list:
     """This week's scheduled releases. Cached to disk; the feed allows only
-    2 requests per 5 minutes, so never hammer it."""
+    2 requests per 5 minutes, so never hammer it: a good pull is reused for the
+    ET day, and after a failed pull the feed is not asked again for
+    CALENDAR_RETRY_S."""
     cache = {}
     if CALENDAR_CACHE.exists():
         try:
@@ -100,6 +109,16 @@ def fetch_calendar() -> list:
     # re-fetches the rate-limited feed all evening)
     if cache.get("fetched_on") == today:
         return cache.get("events", [])
+    global _calendar_failed_at
+    failed_at = cache.get("failed_at")
+    if not isinstance(failed_at, (int, float)):
+        failed_at = None
+    if _calendar_failed_at is not None:
+        failed_at = max(failed_at or 0, _calendar_failed_at)
+    if failed_at is not None and 0 <= _clock() - failed_at < CALENDAR_RETRY_S:
+        # the feed just failed: answer from the last good pull (or nothing)
+        # without another request; _calendar_loaded still reports a blind spot
+        return cache.get("events", [])
     try:
         r = requests.get(CALENDAR_URL, timeout=20)
         r.raise_for_status()
@@ -108,6 +127,7 @@ def fetch_calendar() -> list:
         # write (full volume, unwritable dir) comes back as a status instead of
         # an OSError that would take the morning report, and at startup the
         # whole bot, down with it. The events are good either way.
+        _calendar_failed_at = None
         res = storage_io.write_json(
             CALENDAR_CACHE, {"fetched_on": today, "events": events}, indent=None)
         if not res.ok:
@@ -116,6 +136,12 @@ def fetch_calendar() -> list:
                   "using today's fetch without it")
         return events
     except (requests.RequestException, ValueError):
+        # remember the failure (keeping the last good pull as it was) so the
+        # next calls wait out the feed's window instead of hitting it again
+        _calendar_failed_at = _clock()
+        storage_io.write_json(
+            CALENDAR_CACHE, {**cache, "failed_at": _calendar_failed_at},
+            indent=None)
         return cache.get("events", [])  # stale is better than blind
 
 
