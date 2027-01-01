@@ -63,7 +63,12 @@ class GapRecheck(unittest.TestCase):
 
     def test_unread_gap_is_not_cached_as_checked(self):
         detail = {}
-        with patch.object(risk_gate, "market_stress_check", self.stress):
+        # the calendar is patched too: without it this test made a real
+        # request to the rate limited ForexFactory feed (#318)
+        with patch.object(risk_gate, "market_stress_check", self.stress), \
+                patch.object(risk_gate, "fetch_calendar", lambda: []), \
+                patch.object(risk_gate, "_calendar_loaded", lambda d: True), \
+                patch.object(risk_gate, "load_event_days", lambda: {}):
             risk_gate.risk_mode(include_gap=True, detail=detail)
         self.assertFalse(detail["gap_read"])
 
