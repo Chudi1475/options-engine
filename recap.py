@@ -125,14 +125,20 @@ def _t_on(hms: str, leg_date=None, alert_date=None) -> str:
 def _minutes_between(a: str, b: str, a_date=None, b_date=None) -> int:
     """Minutes from ET clock `a` to ET clock `b`. With dates, the gap spans
     days: a weekly opened Monday 10:20 and stopped Wednesday 09:40 is two
-    days of holding, not minus 40 minutes. b_date falls back to a_date."""
+    days of holding, not minus 40 minutes. b_date falls back to a_date.
+    A date that will not parse falls back to the same-day clock gap, so one
+    bad record never crashes the whole recap."""
     fmt = "%H:%M:%S"
     ta, tb = datetime.strptime(a, fmt), datetime.strptime(b, fmt)
     if a_date:
-        da = date.fromisoformat(str(a_date)[:10])
-        db = date.fromisoformat(str(b_date or a_date)[:10])
-        ta = datetime.combine(da, ta.time())
-        tb = datetime.combine(db, tb.time())
+        try:
+            da = date.fromisoformat(str(a_date)[:10])
+            db = date.fromisoformat(str(b_date or a_date)[:10])
+        except (TypeError, ValueError):
+            da = db = None
+        if da is not None:
+            ta = datetime.combine(da, ta.time())
+            tb = datetime.combine(db, tb.time())
     return int((tb - ta).total_seconds() / 60)
 
 
@@ -233,10 +239,15 @@ def position_story(p, session=None):
                    "points from its peak"
                    if reason == "runner give-back" else
                    "once the momentum flipped")
+        # name the day of a leg that came after the alert day, same as the
+        # stop line (#316): a Wed sell is not a clock time on Monday
+        exit_d = (p.final_exit or {}).get("date")
+        half_d = h.get("date") if "time" in h else exit_d
         story = (f"We banked HALF at {h.get('pct', 0):+.0f}% at "
-                 f"{_t(h.get('time', exit_t))}, let the rest RUN, and sold the "
-                 f"remainder at {(p.final_exit or {}).get('pct', 0):+.0f}% at "
-                 f"{_t(exit_t)} {trigger}. "
+                 f"{_t_on(h.get('time', exit_t), half_d, p.date)}, let the "
+                 f"rest RUN, and sold the remainder at "
+                 f"{(p.final_exit or {}).get('pct', 0):+.0f}% at "
+                 f"{_t_on(exit_t, exit_d, p.date)} {trigger}. "
                  f"Whole trade: {total:+.0f}%.")
     elif "expir" in reason:
         h_note = (f" (half was banked at {p.half_exit['pct']:+.0f}% earlier)"

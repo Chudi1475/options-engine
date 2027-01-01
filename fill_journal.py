@@ -52,6 +52,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import config
+import market_calendar
 import storage_io
 
 SCHEMA_VERSION = 1
@@ -323,10 +324,10 @@ def _extract_time(text: str, on_day: str):
     text with the time removed.
 
     on_day is the ET date the report was made on, because a person reporting a
-    fill says "9:47", not a date. If they report across midnight the day is
-    wrong by one, and that is a KNOWN limit stated here rather than a silent
-    assumption: the honest repair is a correction, which this module already
-    supports.
+    fill says "9:47", not a date. A report sent after midnight, before the
+    open or on a closed day is moved to the last session by the caller
+    (_report_clock for a full report, the first report's day for a late
+    "time 9:47"), because this reader only sees the text.
 
     The ZONE is returned and stored, never assumed silently. The owner reads
     his cards in CT and the market runs on ET, so "9:47" is genuinely
@@ -1044,6 +1045,39 @@ def _first_report(row, position_id, user_ref) -> dict:
     return row
 
 
+def _report_clock(text, when, now, day):
+    """The execution time of a report that carries its own clock, or None if
+    it can only be a time after the report.
+
+    _extract_time reads the clock on the ET day the reply arrived. That is
+    right while the session is on, and wrong for a report sent after midnight,
+    before the open, or on a day the market is shut: "9:47" then means the
+    last session. A clock after the report on a day whose session had already
+    opened is not moved to another day, it is refused, because it is a typo
+    and guessing which day would bake a wrong timestamp in."""
+    at, now_dt = _parse_iso(when), _parse_iso(now)
+    if at is None or now_dt is None:
+        return when
+    local_now = now_dt.astimezone(ET)
+    try:
+        today = datetime.fromisoformat(day).date()
+    except (TypeError, ValueError):
+        return when
+    trading = market_calendar.is_trading_day(today)
+    # one minute of slack: a person reporting at 10:04:50 rounds to 10:05
+    if trading and at <= now_dt + timedelta(minutes=1):
+        return when
+    before_open = (local_now.hour, local_now.minute) < (9, 30)
+    if trading and not before_open:
+        return None
+    prev = market_calendar.prev_trading_day(today)
+    moved = parse_report(text, on_day=prev.isoformat())["executed_at_utc"]
+    moved_at = _parse_iso(moved)
+    if moved_at is None or moved_at > now_dt + timedelta(minutes=1):
+        return None
+    return moved
+
+
 def _describe(target) -> str:
     sym = (target or {}).get("symbol") or "that trade"
     return sym
@@ -1297,6 +1331,24 @@ def _handle(user_ref, text, candidates, message_id, reply_message_id,
                             f"'add {p['quantity']} @ {p['price']:g}'.",
                             reason="repeated_report", target=target, basis=basis)
 
+    # 7b. a time carried in the report itself was read on the day the reply
+    # arrived. "bought 2 @ 1.35 at 9:47" sent at 00:30, or before the open,
+    # is about the last session, not a fill nine hours in the future. A fill
+    # cannot execute after it was reported, the same rule a late "time 9:47"
+    # reply gets.
+    when = p["executed_at_utc"]
+    if when:
+        when = _report_clock(text, when, now, day)
+        if when is None:
+            local = (_parse_iso(now) or _utc_now()).astimezone(ET)
+            return done(REJECTED,
+                        "That time is after you reported the fill "
+                        f"({local:%b %d} {local:%H:%M} ET), so I did not log "
+                        "it. Send it again with when it actually executed, "
+                        "like  bought 2 @ 1.35 at 9:47",
+                        reason="time_after_report", target=target,
+                        basis=basis)
+
     # 8. an over close is refused. The ledger never goes negative, because a
     # negative contract count is not a trade, it is a bookkeeping error that
     # would then be published as evidence.
@@ -1315,7 +1367,7 @@ def _handle(user_ref, text, candidates, message_id, reply_message_id,
                       contract_id=target.get("contract_id"),
                       buy_or_sell=action, quantity=p["quantity"],
                       fill_price=p["price"], fees=p["fees"],
-                      executed_at_utc=p["executed_at_utc"],
+                      executed_at_utc=when,
                       executed_at_reason=p["executed_at_reason"],
                       executed_at_zone=p["executed_at_zone"],
                       reported_at_utc=now, evidence_reference=msg_ref,
