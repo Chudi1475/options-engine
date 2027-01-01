@@ -1192,6 +1192,14 @@ print("\n--- W06r. END TO END: a real entry, a real exit, and a path that "
 # chain, the news desk, the scoreboard and the card builders are stubbed and
 # nothing is ever sent.
 if clean():
+    # release_manifest.json is gitignored and generated, so a fresh clone (and
+    # the self_improve gate, which never generates it) has none. The recorder
+    # then falls back to SOURCE_COMMIT (#41), so give that path a stand-in
+    # commit here instead of depending on a file git does not track.
+    _man = storage_io.read_json(config.REPO_DIR / "release_manifest.json")
+    if not (_man.usable and isinstance(_man.value, dict)
+            and (_man.value.get("source") or {}).get("commit")):
+        _bot_test_os.environ.setdefault("SOURCE_COMMIT", "0" * 40)
     import scanner                                            # noqa: E402
     import positions as poslib                                # noqa: E402
 
