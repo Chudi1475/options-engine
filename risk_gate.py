@@ -23,6 +23,7 @@ Usage:
 """
 
 import json
+import math
 import os
 import re
 import sys
@@ -240,8 +241,14 @@ def market_stress_check(include_gap: bool, today: date = None):
     mode, reasons = "green", []
     vix_now = None
     try:
+        # Yahoo can publish today's row before it has a print, all NaN. NaN
+        # fails every threshold and printed as "VIX nan ... All clear" (#329);
+        # the last close that has a value is the one to read, as when today's
+        # row is simply absent.
         vix = fetch_daily("^VIX", "10d")
-        vix_now = float(vix["Close"].iloc[-1])
+        closes = pd.to_numeric(vix["Close"], errors="coerce").dropna()
+        closes = closes[closes.map(math.isfinite)]
+        vix_now = float(closes.iloc[-1])
     except Exception:
         reasons.append("couldn't read VIX (the market's fear gauge)")
     if vix_now is not None:
@@ -264,7 +271,13 @@ def market_stress_check(include_gap: bool, today: date = None):
             else:
                 gap = (float(spx["Open"].iloc[-1])
                        / float(spx["Close"].iloc[-2]) - 1) * 100
-                if abs(gap) >= GAP_YELLOW:
+                if not math.isfinite(gap):
+                    # a NaN open is a bar that isn't published yet: no gap,
+                    # so gap_read stays False and the recheck runs (#329)
+                    gap = None
+                    reasons.append("overnight gap not available yet (today's "
+                                   "opening bar isn't published)")
+                elif abs(gap) >= GAP_YELLOW:
                     mode = _worse(mode, "yellow")
                     reasons.append(f"big overnight gap ({gap:+.1f}%)")
         except Exception:
