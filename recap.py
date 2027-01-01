@@ -233,10 +233,15 @@ def position_story(p, session=None):
                    "points from its peak"
                    if reason == "runner give-back" else
                    "once the momentum flipped")
+        # name the day of a leg that came after the alert day, same as the
+        # stop line (#316): a Wed sell is not a clock time on Monday
+        exit_d = (p.final_exit or {}).get("date")
+        half_d = h.get("date") if "time" in h else exit_d
         story = (f"We banked HALF at {h.get('pct', 0):+.0f}% at "
-                 f"{_t(h.get('time', exit_t))}, let the rest RUN, and sold the "
-                 f"remainder at {(p.final_exit or {}).get('pct', 0):+.0f}% at "
-                 f"{_t(exit_t)} {trigger}. "
+                 f"{_t_on(h.get('time', exit_t), half_d, p.date)}, let the "
+                 f"rest RUN, and sold the remainder at "
+                 f"{(p.final_exit or {}).get('pct', 0):+.0f}% at "
+                 f"{_t_on(exit_t, exit_d, p.date)} {trigger}. "
                  f"Whole trade: {total:+.0f}%.")
     elif "expir" in reason:
         h_note = (f" (half was banked at {p.half_exit['pct']:+.0f}% earlier)"
