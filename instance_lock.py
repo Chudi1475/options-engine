@@ -358,7 +358,6 @@ def renew(force: bool = False) -> bool:
     now = time.monotonic()
     if not force and _last_renew and (now - _last_renew) < RENEW_S:
         return False
-    _last_renew = now
 
     def _bump(cur):
         global _seq
@@ -374,10 +373,16 @@ def renew(force: bool = False) -> bool:
                 "seq": _seq, "heartbeat_ts": time.time()}
 
     try:
-        config.state_update(LEASE_KEY, _bump, default={})
+        wrote = config.state_update(LEASE_KEY, _bump, default={})
     except OSError as e:  # a volume hiccup must never end the process
         print(f"instance lock: lease renewal skipped ({e})")
         return False
+    if not wrote:
+        # state_update already said why (a busy or unreadable state.json).
+        # Not a renewal, so the RENEW_S clock does not restart: the next call
+        # tries again instead of waiting out a window nothing was written in.
+        return False
+    _last_renew = now
     return True
 
 
