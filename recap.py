@@ -418,7 +418,9 @@ def carried_lines(book, session, last_sent=None) -> list:
     day, the same rule truth_check follows (#248).
 
     `last_sent` is the last day scanner marked its recap done (state
-    "recap_sent": after a send, or after it gave up on repeated tries). A trade that closed AFTER that day and BEFORE
+    "recap_sent": after a send, or after a give-up where a try may have gone
+    out; a give-up where every try raised writes "recap_gave_up" instead and
+    leaves recap_sent alone). A trade that closed AFTER that day and BEFORE
     `session` closed on a day with no recap (bot down, or the recap failed),
     so no recap ever graded it (#311): it is listed once, here, under its own
     heading. Unknown last_sent: nothing is listed for the gap. Display only."""
@@ -534,7 +536,7 @@ def main(require_date=None):
     # the still-running monitoring loop contradicts minutes later.
     now = et_now()
     # the last day a recap went out (scanner.maybe_recap writes recap_sent
-    # after a send, or after it gave up on repeated tries), read before
+    # after a send, or after a give-up where a try may have gone out), read before
     # today's is marked: closes on the days in between were never graded in
     # any recap (#311)
     last_sent = config.state_get("recap_sent")
