@@ -791,7 +791,8 @@ def parse_account(raw):
 def account_value():
     """Account dollar size: /setaccount (state.json) beats the env var. A stored
     value is honored even if it's 0 (use presence, not truthiness). A value
-    that is not a finite number counts as not set."""
+    that is not a finite number counts as not set, and so does an env value
+    <= 0, which /setaccount would refuse."""
     v = state_get("account_value")
     if v is not None:
         val = parse_account(v)
@@ -801,9 +802,20 @@ def account_value():
         raw = os.environ.get(name, "").strip()
         if raw:
             val = parse_account(raw)
+            if val is not None and val <= 0:
+                # /setaccount refuses a size <= 0, and the env var is the same
+                # setting: a negative size prints negative dollars on cards.
+                if (name, raw) not in _BAD_ACCOUNT_ENV_LOGGED:
+                    _BAD_ACCOUNT_ENV_LOGGED.add((name, raw))
+                    print(f"config: {name}={raw} is not a positive account "
+                          "size, ignoring it (use /setaccount 25000)")
+                continue
             if val is not None:
                 return val
     return None
+
+
+_BAD_ACCOUNT_ENV_LOGGED = set()
 
 
 def suggested_alloc_pct(risk_pct: float) -> float:
