@@ -125,14 +125,20 @@ def _t_on(hms: str, leg_date=None, alert_date=None) -> str:
 def _minutes_between(a: str, b: str, a_date=None, b_date=None) -> int:
     """Minutes from ET clock `a` to ET clock `b`. With dates, the gap spans
     days: a weekly opened Monday 10:20 and stopped Wednesday 09:40 is two
-    days of holding, not minus 40 minutes. b_date falls back to a_date."""
+    days of holding, not minus 40 minutes. b_date falls back to a_date.
+    A date that will not parse falls back to the same-day clock gap, so one
+    bad record never crashes the whole recap."""
     fmt = "%H:%M:%S"
     ta, tb = datetime.strptime(a, fmt), datetime.strptime(b, fmt)
     if a_date:
-        da = date.fromisoformat(str(a_date)[:10])
-        db = date.fromisoformat(str(b_date or a_date)[:10])
-        ta = datetime.combine(da, ta.time())
-        tb = datetime.combine(db, tb.time())
+        try:
+            da = date.fromisoformat(str(a_date)[:10])
+            db = date.fromisoformat(str(b_date or a_date)[:10])
+        except (TypeError, ValueError):
+            da = db = None
+        if da is not None:
+            ta = datetime.combine(da, ta.time())
+            tb = datetime.combine(db, tb.time())
     return int((tb - ta).total_seconds() / 60)
 
 
