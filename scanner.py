@@ -1507,7 +1507,8 @@ class Service:
         # go stale; what matters is that a dict or list did not land in a slot
         # the code compares to a date string, because that never matches and
         # re-sends the report every cycle.
-        for key in ("morning_sent", "recap_sent", "weekly_sent", "learn_sent",
+        for key in ("morning_sent", "recap_sent", "recap_gave_up",
+                    "weekly_sent", "learn_sent",
                     "request_digest_sent", "forward_graded"):
             val = config.state_get(key)
             if isinstance(val, (dict, list)):
@@ -4929,7 +4930,8 @@ class Service:
                 or now.time() < eod_at(now.date())):
             return
         today = str(now.date())
-        if config.state_get("recap_sent") == today:
+        if today in (config.state_get("recap_sent"),
+                     config.state_get("recap_gave_up")):
             return
         # recorded BEFORE the send: a crash between recap.main's broadcast and
         # the recap_sent write used to re-text the whole recap on every restart
@@ -4937,6 +4939,18 @@ class Service:
         if n is None:
             return
         if n > self.MAX_JOB_ATTEMPTS:
+            raised = config.state_get("recap_raised", {})
+            raised = raised.get(today, 0) if isinstance(raised, dict) else 0
+            if raised >= n - 1:
+                # every try raised inside recap.main, so no recap went out.
+                # recap_sent is what the next recap reads as "this day was
+                # graded", so it stays on the last day that really was and
+                # the next recap picks up today's closes (#311)
+                config.state_set("recap_gave_up", today)
+                print(f"{now:%H:%M:%S} recap failed on all {n - 1} tries "
+                      "today, nothing sent; giving up, the next recap "
+                      "reports today's closes")
+                return
             config.state_set("recap_sent", today)
             print(f"{now:%H:%M:%S} recap already attempted {n - 1} times today "
                   "(restart between send and mark?); marking done")
@@ -4964,6 +4978,11 @@ class Service:
             else:
                 print(f"{now:%H:%M:%S} recap send had errors, will retry once: {errs}")
         except Exception as e:
+            # counted so the give-up above can tell "nothing ever went out"
+            # from a restart between a send and its mark
+            raised = config.state_get("recap_raised", {})
+            raised = raised.get(today, 0) if isinstance(raised, dict) else 0
+            config.state_set("recap_raised", {today: raised + 1})
             print(f"{now:%H:%M:%S} recap failed (attempt {n} recorded, will retry): {e}")
 
     def maybe_request_digest(self, now: datetime):
