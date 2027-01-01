@@ -3657,9 +3657,11 @@ class Service:
                      "allow_list": sorted(self.ALLOWED_SETUPS)}, now)
                 continue
             codes, gate_values = [], {}
+            # current_mode(), not self.mode: a /risk override is what the card
+            # and the sizing use, so it is what the recorded row must say
             gate_values.update({"mom_pct": setup.mom_pct, "spot": setup.spot,
                                 "strike": setup.strike,
-                                "risk_mode": self.mode})
+                                "risk_mode": self.current_mode()[0]})
             if self.gate_stats(setup, codes, gate_values) is None:
                 # allowed direction, but it failed the win-rate/expectancy bar:
                 # THAT is final for the day.
