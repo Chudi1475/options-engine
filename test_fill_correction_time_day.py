@@ -1,7 +1,8 @@
 """A correction that restates a time ("correction bought 2 @ 1.30 at 9:47")
 is about the fill it corrects, so the time is read on the day that fill was
 first reported, like a late "time 9:47" reply, and a time after that report
-is refused.
+is refused. A fill first reported overnight or before the open is about the
+last session, for a correction and for a "time 9:47" reply alike.
 
 Run:  python test_fill_correction_time_day.py     (exit code 0 = all good)
 """
@@ -84,6 +85,27 @@ class CorrectionTimeDay(unittest.TestCase):
         self.assertEqual(r["status"], fj.REVISION)
         self.assertEqual(r["fill"]["executed_at_utc"],
                          "2026-12-29T14:47:00+00:00")
+
+
+class OvernightFirstReport(unittest.TestCase):
+    """The fill was first reported Wed 00:30 ET, about Tuesday's session."""
+
+    def setUp(self):
+        fj._reset_for_test()
+        send("bought 2 @ 1.35", "2026-12-30T05:30:00+00:00", 1)
+
+    def test_correction_reads_the_last_session(self):
+        r = send("correction bought 2 @ 1.30 at 9:50",
+                 "2026-12-30T16:00:00+00:00", 2)
+        self.assertEqual(r["status"], fj.REVISION)
+        self.assertEqual(r["fill"]["executed_at_utc"],
+                         "2026-12-29T14:50:00+00:00")
+
+    def test_time_reply_reads_the_last_session(self):
+        r = send("time 9:50", "2026-12-30T16:00:00+00:00", 2)
+        self.assertEqual(r["status"], fj.REVISION)
+        self.assertEqual(r["fill"]["executed_at_utc"],
+                         "2026-12-29T14:50:00+00:00")
 
 
 if __name__ == "__main__":

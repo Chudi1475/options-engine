@@ -1050,19 +1050,21 @@ def _anchored_time(text, p, prior, position_id, user_ref, day):
     fill. The time belongs to the day the fill was FIRST reported, not the day
     the revision arrived: "time 9:47" sent the next morning is about
     yesterday's trade. Revisions move reported_at_utc forward, so walk back to
-    the row that started the chain. The time is None when it is after that
-    first report, because a fill cannot execute after it was reported (one
-    minute of slack: a person reporting at 10:04:50 rounds to 10:05)."""
+    the row that started the chain. That first report is then treated the
+    way _report_clock treats a full report: one sent overnight or before the
+    open is about the last session, and a time after it is None, because a
+    fill cannot execute after it was reported."""
     first = _first_report(prior, position_id, user_ref)
-    first_at = _parse_iso(first.get("reported_at_utc"))
-    anchor_day = _et_day(first.get("reported_at_utc"))
+    first_when = first.get("reported_at_utc")
+    first_at = _parse_iso(first_when)
+    anchor_day = _et_day(first_when)
     when = p["executed_at_utc"]
     if anchor_day != day:
         when = parse_report(text, on_day=anchor_day)["executed_at_utc"]
-    at = _parse_iso(when)
-    if at is None or (first_at is not None
-                      and at > first_at + timedelta(minutes=1)):
+    if _parse_iso(when) is None:
         return None, first_at
+    if first_at is not None:
+        when = _report_clock(text, when, first_when, anchor_day)
     return when, first_at
 
 
