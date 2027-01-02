@@ -27,7 +27,7 @@ import cards
 import config
 import quotes
 import scoreboard
-from backtest import expiry_for, realized_vol
+from backtest import decision_time, expiry_for, realized_vol
 from positions import Position, PositionBook
 from strategy import StrategyConfig, detect_setup
 
@@ -73,7 +73,8 @@ def main(day: str) -> None:
     for i in range(len(bars)):
         upto = bars.iloc[: i + 1]
         now = upto.index[-1].to_pydatetime()
-        s = detect_setup("SPX", upto, now, cfg)
+        # judged when the bar has closed, as the live scanner judges it
+        s = detect_setup("SPX", upto, decision_time(upto), cfg)
         if not s:
             continue
         fired += 1
