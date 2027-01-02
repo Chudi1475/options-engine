@@ -23,8 +23,8 @@ from pathlib import Path
 import pandas as pd
 
 import config
-from backtest import (CONTRACTS, SLIPPAGE, BtTrade, bs_price, expiry_for,
-                      load_data, metrics, realized_vol, years_to_expiry)
+from backtest import (CONTRACTS, SLIPPAGE, BtTrade, bs_price, decision_time,
+                      expiry_for, load_data, metrics, realized_vol, years_to_expiry)
 from strategy import StrategyConfig, detect_setup
 
 REPORTS_DIR = Path(__file__).parent / "reports"
@@ -76,9 +76,12 @@ def collect(cfg, intraday, daily):
             for i in range(len(day_bars)):
                 upto = day_bars.iloc[: i + 1]
                 now = upto.index[-1].to_pydatetime()
-                if not (cfg.entry_start <= now.time() <= cfg.entry_end):
+                # the window and the setup are judged when this bar's close
+                # is known (bar end), never at its start; see decision_time
+                decided = decision_time(upto)
+                if not (cfg.entry_start <= decided.time() <= cfg.entry_end):
                     continue
-                setup = detect_setup(ticker, upto, now, cfg)
+                setup = detect_setup(ticker, upto, decided, cfg)
                 if setup is None or setup.direction in entered:
                     continue
                 entered.add(setup.direction)
