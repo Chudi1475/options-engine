@@ -58,6 +58,13 @@ _BRAIN_LOCK = threading.Lock()  # chat replies, news takes and /ask fail on
                                 # not race into two
 OFFLINE_TEXT = ("my brain is offline right now (the owner has been told). "
                 "Commands still work: /help, /calls, /signal, /chart.")
+# respond()'s safety-decline and blank-reply notes. Kept as constants so the
+# outage match below is the exact note, not a bare "i read it" that a real
+# news take ("I read it as risk-on...") also starts with.
+REFUSAL_TEXT = ("i read it, but that one crosses a safety line i won't "
+                "cross, so i'm not answering it. not a bug on my side. "
+                "ask it a different way or hit me with something else.")
+EMPTY_TEXT = "I read it but came back empty, try rephrasing?"
 # Every failure string respond() can hand back starts with one of these:
 # "My brain is unavailable..." / OFFLINE_TEXT / "brain is resting..." (the
 # _post_anthropic errors), "my deep brain..." and "the deep brain..." (an
@@ -67,7 +74,8 @@ OFFLINE_TEXT = ("my brain is offline right now (the owner has been told). "
 # Matched by prefix, never by a bare word: a real take can say "terror" or
 # "margin of error".
 _OUTAGE_STARTS = ("my brain", "brain is", "my deep brain", "the deep brain",
-                  "i read it", "i couldn't download that file",
+                  REFUSAL_TEXT.lower(), EMPTY_TEXT.lower(),
+                  "i couldn't download that file",
                   "that file doesn't look readable", "i can't read '",
                   "that one hit an error", "that message hit an error")
 
@@ -1529,9 +1537,7 @@ def respond(item: dict, context_text: str, tools_enabled: bool = True,
             if deep_answer:
                 reply = deep_answer
                 break
-            return ("i read it, but that one crosses a safety line i won't "
-                    "cross, so i'm not answering it. not a bug on my side. "
-                    "ask it a different way or hit me with something else.")
+            return REFUSAL_TEXT
         content = body.get("content", [])
         if body.get("stop_reason") == "tool_use":
             messages.append({"role": "assistant", "content": content})
@@ -1555,7 +1561,7 @@ def respond(item: dict, context_text: str, tools_enabled: bool = True,
         # the relay pass came back blank; a computed deep answer beats a shrug
         reply = deep_answer
     if not reply:
-        return "I read it but came back empty, try rephrasing?"
+        return EMPTY_TEXT
     # history stores text only (never base64 blobs)
     label = user_text
     if item["kind"] == "photo":
