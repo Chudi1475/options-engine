@@ -1016,6 +1016,40 @@ def _latest_watch():
     return best
 
 
+def _pin_live(latest) -> bool:
+    """Is the newest watch line still owed? It is written for the next
+    trading day after its review (holidays skipped) and expires once that
+    session has passed."""
+    import market_calendar
+    return bool(latest) and (market_calendar.next_trading_day(latest[0])
+                             >= et_now().date())
+
+
+_PIN_HEAD = "\nFOR TODAY (my watch line from the "
+
+
+def digest_text(path=None) -> str:
+    """The digest as the brain should read it NOW.
+
+    The FOR TODAY pin is baked into lessons_digest.md when the digest is
+    rebuilt, and only the nightly review (or an import) rebuilds it. With the
+    review switched off (LEARN_ENABLED=false), or skipped because the bot was
+    down on the pin's target session, the file kept an expired pin and every
+    chat reply read weeks-old guidance as today's. So the expiry is checked
+    again at read time, and an expired pin is left out. Empty string when
+    there is no digest. `path` is the caller's own digest path (assistant
+    keeps one), defaulting to this module's."""
+    try:
+        txt = (path or LESSONS_DIGEST).read_text(encoding="utf-8-sig")
+    except OSError:
+        return ""
+    i = txt.find(_PIN_HEAD)
+    if i != -1 and not _pin_live(_latest_watch()):
+        end = txt.find("\n\n", i + 1)
+        txt = txt[:i + 1] + (txt[end + 2:] if end != -1 else "")
+    return txt
+
+
 def _rebuild_digest():
     """Rewrite the distilled playbook the brain reads: the most recent lesson
     bullets, newest SESSION first (not file append order, so a backfilled old
@@ -1064,7 +1098,7 @@ def _rebuild_digest():
     import market_calendar
     pin = ""
     latest = _latest_watch()
-    if latest and market_calendar.next_trading_day(latest[0]) >= et_now().date():
+    if _pin_live(latest):
         tag = latest[0].strftime("%#m/%#d" if sys.platform.startswith("win")
                                  else "%-m/%-d")
         pin = (f"FOR TODAY (my watch line from the {tag} review): "
