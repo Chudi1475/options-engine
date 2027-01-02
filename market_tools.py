@@ -19,8 +19,8 @@ import live_params
 import market_calendar
 import scoreboard
 import strategy_spec
-from backtest import (CONTRACTS, SLIPPAGE, bs_price, expiry_for, realized_vol,
-                      years_to_expiry)
+from backtest import (CONTRACTS, SLIPPAGE, bs_price, decision_time, expiry_for,
+                      realized_vol, years_to_expiry)
 from backtest_new_rules import simulate_new_exits
 from data_feed import DataFeed
 from positions import PositionBook
@@ -283,10 +283,13 @@ def analyze_day(ticker="SPX", date_str=None, cfg=None, allowed=None):
     for i in range(len(bars)):
         upto = bars.iloc[: i + 1]
         now = upto.index[-1].to_pydatetime()
-        s = detect_setup(ticker, upto, now, cfg)
+        # judged, and reported, when the bar has CLOSED: that is when the
+        # live scanner could act on it (see backtest.decision_time)
+        decided = decision_time(upto)
+        s = detect_setup(ticker, upto, decided, cfg)
         if s and not any(f["direction"] == s.direction for f in formed):
             ok, stats = _gate_ok(ticker, s.direction, allowed)
-            formed.append({"time": now.astimezone(CT).strftime("%I:%M %p CT").lstrip("0"),
+            formed.append({"time": decided.astimezone(CT).strftime("%I:%M %p CT").lstrip("0"),
                            "direction": s.direction, "strike": s.strike,
                            "mom_pct": round(s.mom_pct, 2), "passes_filter": ok,
                            "setup": s, "now": now,

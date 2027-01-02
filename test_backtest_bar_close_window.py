@@ -98,6 +98,28 @@ class BarCloseWindow(unittest.TestCase):
         self.assertEqual([t.entry_time.strftime("%H:%M") for t in trades],
                          ["10:25"])
 
+    def _analyze(self, turn):
+        import market_tools as mt
+        saved = (mt._day_5m, mt._daily_closes, mt.PositionBook)
+        mt._day_5m = lambda yfs, day: _day(turn)
+        mt._daily_closes = lambda yfs: _daily()["Close"]
+        mt.PositionBook = lambda: type("B", (), {"positions": []})()
+        try:
+            return mt.analyze_day("SPY", "2026-06-02", cfg=_cfg(),
+                                  allowed={"SPY:call"})
+        finally:
+            mt._day_5m, mt._daily_closes, mt.PositionBook = saved
+
+    def test_analyze_day_skips_the_1030_bar(self):
+        res = self._analyze((10, 30))["result"]
+        self.assertIsInstance(res, str)
+        self.assertIn("No setup triggered", res)
+
+    def test_analyze_day_reports_the_time_live_would_alert(self):
+        # the 10:25 ET bar closes at 10:30 ET = 9:30 AM CT, when live fires
+        res = self._analyze((10, 25))["result"]
+        self.assertEqual(res["time"], "9:30 AM CT")
+
 
 if __name__ == "__main__":
     r = unittest.main(exit=False).result
