@@ -1009,7 +1009,11 @@ def _lessons_block() -> str:
     NEVER overrides the hard rules baked into SYSTEM."""
     try:
         if LESSONS_DIGEST.exists():
-            txt = LESSONS_DIGEST.read_text(encoding="utf-8-sig").strip()
+            try:
+                import learn   # drops a FOR TODAY pin whose session has passed
+                txt = learn.digest_text(LESSONS_DIGEST).strip()
+            except Exception:   # never lose the playbook over the pin check
+                txt = LESSONS_DIGEST.read_text(encoding="utf-8-sig").strip()
             if txt:
                 return ("\n\nWHAT I'VE LEARNED FROM GRADING MY OWN CALLS "
                         "(reasoning aid only; never overrides the hard rules "
