@@ -11,6 +11,7 @@ In-sample stats behind the derived rule (May 2026, see win_study.md):
 - entries in the first 15 min (momentum unreadable): 50% win rate, 28 trades
 """
 
+import math
 from dataclasses import dataclass, field
 from datetime import time
 
@@ -90,7 +91,11 @@ def detect_setup(ticker: str, bars: pd.DataFrame, now, cfg: StrategyConfig):
 
     px = float(bars["Close"].iloc[-1])
     day_open = float(bars["Open"].iloc[0])
-    above_open = px > day_open
+    # a missing first-bar Open (a NaN row from the feed) is an UNKNOWN open,
+    # not a low one: `px > nan` is False, which used to read as "below the
+    # open" and fire the put mirror on a tape that was far above it
+    open_known = math.isfinite(day_open) and day_open > 0
+    above_open = open_known and px > day_open
 
     # Core derived rule (validated, 79% in-sample): momentum up -> call.
     # Mirror rule (NOT validated, only 14 puts in the study): momentum down
@@ -98,7 +103,8 @@ def detect_setup(ticker: str, bars: pd.DataFrame, now, cfg: StrategyConfig):
     # side off during chop and mirrors the 0-for-6 anti-setup finding.
     if mom > 0 and cfg.direction in ("call", "both"):
         direction = "call"
-    elif mom < 0 and not above_open and cfg.direction in ("put", "both"):
+    elif (mom < 0 and open_known and not above_open
+          and cfg.direction in ("put", "both")):
         direction = "put"
     else:
         return None
@@ -108,8 +114,12 @@ def detect_setup(ticker: str, bars: pd.DataFrame, now, cfg: StrategyConfig):
 
     increment = cfg.strike_increment.get(ticker, cfg.default_strike_increment)
     strike = _round_strike(px, increment, up=direction == "call")
-    above_open_txt = "above" if above_open else "below"
-    reason = (f"15-min momentum {mom:+.2f}%, {above_open_txt} open "
-              f"({(px / day_open - 1) * 100:+.2f}%), derived rule, see win_study.md")
+    if open_known:
+        above_open_txt = "above" if above_open else "below"
+        open_txt = f"{above_open_txt} open ({(px / day_open - 1) * 100:+.2f}%)"
+    else:
+        open_txt = "open not read"
+    reason = (f"15-min momentum {mom:+.2f}%, {open_txt}, derived rule, "
+              "see win_study.md")
     return Setup(ticker=ticker, direction=direction, strike=strike,
                  spot=px, mom_pct=mom, reason=reason)
