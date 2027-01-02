@@ -590,16 +590,44 @@ def send_photo_all(image_bytes: bytes, caption: str = "") -> list:
     return errors
 
 
-def send(text: str) -> list:
-    """Send to every configured chat, all at once. Returns error strings."""
+def send(text: str, only=None) -> list:
+    """Send to every configured chat, all at once. Returns error strings.
+
+    only, when given, is a list of chat ids to send to instead of everyone:
+    the retry queue uses it so one member whose send failed is retried alone
+    rather than re-texting everyone who already has the message. Ids that are
+    no longer on the list are skipped, never added."""
     ids = chat_ids()
     if not ids:
         raise RuntimeError("TELEGRAM_CHAT_IDS not set, run scanner.py --setup")
+    if only is not None:
+        wanted = {str(c) for c in only}
+        ids = [c for c in ids if c in wanted]
+        if not ids:
+            return []
     if len(ids) == 1:
         err = send_to(ids[0], text)
         return [err] if err else []
     futures = [_pool.submit(send_to, cid, text) for cid in ids]
     return [f.result() for f in futures if f.result()]
+
+
+def failed_chat_ids(errors):
+    """The chat ids a send() error list names, or None when any error cannot
+    be tied to one configured chat.
+
+    Every per chat error send() returns starts with "<chat_id>: ". None means
+    "do not know who missed it", and the caller must then fall back to
+    retrying everyone: a duplicate still beats a missing alert."""
+    ids = chat_ids()
+    out = []
+    for e in errors or []:
+        head = str(e).split(":", 1)[0].strip()
+        if head not in ids:
+            return None
+        if head not in out:
+            out.append(head)
+    return out or None
 
 
 def _sent_at_utc(ts):
