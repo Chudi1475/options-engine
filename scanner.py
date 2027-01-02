@@ -452,6 +452,12 @@ class Service:
             # a plain get-then-set would let one thread's queued alert clobber
             # the other's during an outage.
             item = {"id": os.urandom(6).hex(), "text": text, "tries": 0}
+            # who missed it, when every error names its chat: the retry then
+            # goes to them alone. One member who blocked the bot used to make
+            # everyone else get the same card six more times as "(retry)".
+            missed = telegram.failed_chat_ids(errors)
+            if missed:
+                item["chat_ids"] = missed
             config.state_update(
                 "pending_sends",
                 lambda cur: _cap_pending((cur or []) + [item]),
@@ -884,7 +890,19 @@ class Service:
                 break
             if isinstance(item, str):  # migrate legacy string-only entries
                 item = {"id": os.urandom(6).hex(), "text": item, "tries": 0}
-            if telegram.send("(retry) " + item["text"]):
+            if item.get("chat_ids"):
+                errs = telegram.send("(retry) " + item["text"],
+                                     only=item["chat_ids"])
+                # narrow to whoever is still missing it
+                still = telegram.failed_chat_ids(errs) if errs else None
+                if still:
+                    item["chat_ids"] = still
+            else:
+                errs = telegram.send("(retry) " + item["text"])
+                missed = telegram.failed_chat_ids(errs) if errs else None
+                if missed:
+                    item["chat_ids"] = missed
+            if errs:
                 item["tries"] = item.get("tries", 0) + 1
                 if item["tries"] < self.MAX_SEND_RETRIES:
                     keep.append(item)
