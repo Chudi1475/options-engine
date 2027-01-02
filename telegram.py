@@ -701,12 +701,37 @@ def poll_conflict():
     return c
 
 
+# how get_messages waits out a failed long poll. A seam so a test can record
+# the wait instead of serving it.
+_poll_sleep = None
+
+
+def _failed_poll_wait(timeout, started):
+    """A long poll that failed at once still takes as long as a quiet one.
+
+    The off hours daemon loop has no sleep of its own: it relies on
+    get_messages(timeout=45) blocking. A poll that fails straight away (no
+    network, a 409 from a second consumer, a dead token, an HTML 502) used to
+    return in milliseconds, so the loop spun, and every pass of the spin also
+    ran flush_pending, which spent a queued alert's whole retry budget in a few
+    milliseconds and then dropped it. timeout 0 (the session loop's peeks,
+    which are paced by that loop) never waits."""
+    if not timeout or timeout <= 0:
+        return
+    import time as _t
+    left = float(timeout) - (_t.monotonic() - started)
+    if left > 0:
+        (_poll_sleep or _t.sleep)(left)
+
+
 def get_messages(timeout: int = 0):
     """Poll for new messages of every kind. Returns (items, max_id) from
     authorized chats only. The caller persists max_id (via ack_offset)
     AFTER processing, so a crash mid-message replays it instead of losing
     it — replay is the safe direction here."""
     global _conflict, _poll_error
+    import time as _t
+    started = _t.monotonic()
     try:
         offset = int(config.state_get("tg_offset", 0))
     except (TypeError, ValueError):
@@ -732,6 +757,7 @@ def get_messages(timeout: int = 0):
         body = r.json()
         if r.status_code == 409 or body.get("error_code") == 409:
             _conflict = body.get("description") or "409 Conflict on getUpdates"
+            _failed_poll_wait(timeout, started)
             return [], offset
         if body.get("ok") is False:
             err = (f"{body.get('error_code', r.status_code)} "
@@ -740,12 +766,14 @@ def get_messages(timeout: int = 0):
                 print(f"telegram: getUpdates failed ({err}); incoming "
                       "messages and commands are NOT being read")
                 _poll_error = err
+            _failed_poll_wait(timeout, started)
             return [], offset
         if _poll_error is not None:
             print(f"telegram: getUpdates working again after: {_poll_error}")
             _poll_error = None
         updates = body.get("result", [])
     except (requests.RequestException, ValueError):
+        _failed_poll_wait(timeout, started)
         return [], offset
     out, authorized, max_id = [], set(chat_ids()), offset
     for upd in updates:
