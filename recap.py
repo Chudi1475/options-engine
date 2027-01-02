@@ -102,9 +102,22 @@ def pct(a, b):
     return (a / b - 1) * 100
 
 
+def _clock(hms):
+    """ET wall clock 'HH:MM:SS' as a datetime on 1900-01-01, or None when it
+    will not parse, so one bad record never crashes the whole recap."""
+    try:
+        return datetime.strptime(str(hms), "%H:%M:%S")
+    except (TypeError, ValueError):
+        return None
+
+
 def _t(hms: str) -> str:
-    """ET wall clock '10:42:15' -> '9:42 AM CT' (display only)"""
-    return (datetime.strptime(hms, "%H:%M:%S") - timedelta(hours=1)).strftime("%I:%M %p CT").lstrip("0")
+    """ET wall clock '10:42:15' -> '9:42 AM CT' (display only). A clock that
+    will not parse is shown as 'an unknown time' instead of raising."""
+    t = _clock(hms)
+    if t is None:
+        return "an unknown time"
+    return (t - timedelta(hours=1)).strftime("%I:%M %p CT").lstrip("0")
 
 
 def _t_on(hms: str, leg_date=None, alert_date=None) -> str:
@@ -113,7 +126,7 @@ def _t_on(hms: str, leg_date=None, alert_date=None) -> str:
     'Wed 8:40 AM CT', not a bare clock time that looks like Monday (#315).
     Same day, or a missing/unparseable date: plain _t. Display only."""
     try:
-        if leg_date and alert_date:
+        if leg_date and alert_date and _clock(hms) is not None:
             d = date.fromisoformat(str(leg_date)[:10])
             if d != date.fromisoformat(str(alert_date)[:10]):
                 return f"{d:%a} {_t(hms)}"
@@ -126,10 +139,12 @@ def _minutes_between(a: str, b: str, a_date=None, b_date=None) -> int:
     """Minutes from ET clock `a` to ET clock `b`. With dates, the gap spans
     days: a weekly opened Monday 10:20 and stopped Wednesday 09:40 is two
     days of holding, not minus 40 minutes. b_date falls back to a_date.
-    A date that will not parse falls back to the same-day clock gap, so one
-    bad record never crashes the whole recap."""
-    fmt = "%H:%M:%S"
-    ta, tb = datetime.strptime(a, fmt), datetime.strptime(b, fmt)
+    A date that will not parse falls back to the same-day clock gap, and a
+    clock that will not parse gives None (no gap is known), so one bad record
+    never crashes the whole recap."""
+    ta, tb = _clock(a), _clock(b)
+    if ta is None or tb is None:
+        return None
     if a_date:
         try:
             da = date.fromisoformat(str(a_date)[:10])
@@ -217,7 +232,7 @@ def position_story(p, session=None):
         # "right away", even when its clock time is earlier than the entry's
         mins = _minutes_between(p.time_et, exit_t, p.date,
                                 (p.final_exit or {}).get("date") or p.date)
-        if mins <= 30:
+        if mins is not None and mins <= 30:
             why = ("the move flipped against us almost right away. Sometimes "
                    "the first push is a fake-out")
         else:
