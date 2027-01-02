@@ -80,6 +80,20 @@ class BtTrade:
         return self.pnl / cost * 100
 
 
+BAR_MINUTES = 5          # every replay here walks 5-minute bars
+
+
+def decision_time(upto: pd.DataFrame) -> datetime:
+    """When the last bar of `upto` has CLOSED: its start stamp plus one bar.
+
+    Bars are stamped at their START, so the 10:30 bar's close only exists at
+    10:35. The live scanner feeds detect_setup() completed bars and the wall
+    clock, so it can only act on a bar once it has closed. Judging the entry
+    window at the bar's start let a replay take the 10:30 bar inside a
+    window that ends at 10:30, on a close live would only see at 10:35."""
+    return upto.index[-1].to_pydatetime() + timedelta(minutes=BAR_MINUTES)
+
+
 def realized_vol(daily_closes: pd.Series, asof_date, window=20) -> float:
     closes = daily_closes[daily_closes.index.date < asof_date].tail(window + 1)
     if len(closes) < window // 2:
@@ -163,9 +177,12 @@ def run_backtest(cfg, intraday, daily):
             for i in range(len(day_bars)):
                 upto = day_bars.iloc[: i + 1]
                 now = upto.index[-1].to_pydatetime()
-                if not (cfg.entry_start <= now.time() <= cfg.entry_end):
+                # the window and the setup are judged when this bar's close
+                # is known (bar end), never at its start; see decision_time
+                decided = decision_time(upto)
+                if not (cfg.entry_start <= decided.time() <= cfg.entry_end):
                     continue
-                setup = detect_setup(ticker, upto, now, cfg)
+                setup = detect_setup(ticker, upto, decided, cfg)
                 if setup is None or setup.direction in entered_dirs:
                     continue
                 entered_dirs.add(setup.direction)  # one trade per direction per day
